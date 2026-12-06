@@ -36,6 +36,9 @@ public sealed class RadioSession : IAsyncDisposable
 
     public bool IsStreaming => Device is not null && _distributor.IsRunning;
 
+    /// <summary>True while a recording is being replayed rather than a radio received.</summary>
+    public bool IsReplaying => _replayDevice is not null && ReferenceEquals(Device, _replayDevice);
+
     public double CenterFrequency => Device?.CenterFrequency ?? 0;
 
     public double SampleRate => Device?.SampleRate ?? 0;

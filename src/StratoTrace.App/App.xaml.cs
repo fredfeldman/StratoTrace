@@ -10,6 +10,7 @@ using StratoTrace.App.Services;
 using StratoTrace.App.ViewModels;
 using StratoTrace.App.Views;
 using StratoTrace.Data;
+using StratoTrace.Data.SondeHub;
 using StratoTrace.Decoders;
 using StratoTrace.Sdr;
 using Serilog;
@@ -131,6 +132,13 @@ public partial class App : Application
         services.AddSingleton<BandScanService>();
         services.AddSingleton<MultiDecodeService>();
         services.AddSingleton<AppSettingsStore>();
+        services.AddSingleton(provider => new SondeHubUploader(
+            new HttpClient { Timeout = TimeSpan.FromSeconds(20) },
+            provider.GetRequiredService<ILogger<SondeHubUploader>>(),
+            Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "StratoTrace",
+                "sondehub")));
 
         Directory.CreateDirectory(Path.GetDirectoryName(StratoTraceDbContext.DefaultDatabasePath)!);
         services.AddDbContext<StratoTraceDbContext>(options =>

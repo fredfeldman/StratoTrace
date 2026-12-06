@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using StratoTrace.Core;
 using StratoTrace.Data;
+using StratoTrace.Data.SondeHub;
 using StratoTrace.Decoders;
 
 namespace StratoTrace.App.Services;
@@ -21,6 +22,7 @@ public sealed class MultiDecodeService : IAsyncDisposable
     private readonly DecoderCatalog _catalog;
     private readonly SondeTrackService _tracks;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly SondeHubUploader _sondeHub;
     private readonly ILogger<MultiDecodeService> _logger;
     private readonly DispatcherTimer _statsTimer;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -30,8 +32,10 @@ public sealed class MultiDecodeService : IAsyncDisposable
         DecoderCatalog catalog,
         SondeTrackService tracks,
         IServiceScopeFactory scopeFactory,
+        SondeHubUploader sondeHub,
         ILogger<MultiDecodeService> logger)
     {
+        _sondeHub = sondeHub;
         _session = session;
         _catalog = catalog;
         _tracks = tracks;
@@ -265,6 +269,13 @@ public sealed class MultiDecodeService : IAsyncDisposable
         SondeTelemetry frame, DecodeChannel channel, CancellationToken cancellationToken)
     {
         _tracks.Publish(frame);
+
+        // Only live reception goes to SondeHub: a replayed recording is old data, and uploading it
+        // would put a past flight back on the live map.
+        if (!_session.IsReplaying)
+        {
+            _sondeHub.Enqueue(frame, channel.FrequencyMhz);
+        }
 
         // Prefer the frequency the sonde reports it transmits on; the tuned channel can be a few
         // kHz off, and the catalogue is used to find this sonde again.

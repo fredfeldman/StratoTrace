@@ -14,6 +14,7 @@ StratoTrace drives an SDR through SoapySDR and scans the 400–406 MHz band for 
 - **Sonde catalogue:** a SQLite database of every sonde heard, with known frequencies imported from SondeHub launch sites.
 - **Rotator:** antenna rotator control over Hamlib `rotctld` or Easycomm.
 - **Export:** flights to CSV, KML or GPX.
+- **SondeHub upload:** live frames go to [SondeHub](https://tracker.sondehub.org) in gzipped batches every 15 s, and your station can appear on its map. You turn it on in Settings with your callsign. Replayed recordings, encrypted sondes and frames without a fix are never sent. SondeHub blocks new software until it has checked sample data, so uploads start in test mode: SondeHub checks the data but doesn't store it. Each batch is also saved to `%LOCALAPPDATA%\StratoTrace\sondehub` so you can send it in for approval.
 
 ## Requirements
 

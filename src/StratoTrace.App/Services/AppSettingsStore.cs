@@ -36,6 +36,20 @@ public sealed record AppSettings
     public double? DecodeFrequencyMhz { get; init; }
 
     public string? DecodeSondeType { get; init; }
+
+    public double? ReceiverAltitudeMeters { get; init; }
+
+    public bool? SondeHubEnabled { get; init; }
+
+    public string? SondeHubCallsign { get; init; }
+
+    public string? SondeHubAntenna { get; init; }
+
+    public string? SondeHubContactEmail { get; init; }
+
+    public bool? SondeHubShareStation { get; init; }
+
+    public bool? SondeHubTestMode { get; init; }
 }
 
 /// <summary>Loads and saves <see cref="AppSettings"/> as JSON under LocalApplicationData.</summary>

@@ -86,7 +86,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(SettingsViewModel.ReceiverLatitude)
-            or nameof(SettingsViewModel.ReceiverLongitude))
+            or nameof(SettingsViewModel.ReceiverLongitude)
+            or nameof(SettingsViewModel.ReceiverAltitudeMeters)
+            or nameof(SettingsViewModel.SondeHubEnabled)
+            or nameof(SettingsViewModel.SondeHubCallsign)
+            or nameof(SettingsViewModel.SondeHubAntenna)
+            or nameof(SettingsViewModel.SondeHubContactEmail)
+            or nameof(SettingsViewModel.SondeHubShareStation)
+            or nameof(SettingsViewModel.SondeHubTestMode))
         {
             SaveSettings();
         }

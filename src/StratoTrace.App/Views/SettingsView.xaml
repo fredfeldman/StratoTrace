@@ -6,21 +6,57 @@
              xmlns:vm="clr-namespace:StratoTrace.App.ViewModels"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance Type=vm:SettingsViewModel}">
-    <StackPanel Margin="12">
-        <TextBlock Style="{StaticResource Placeholder}" Text="{Binding Placeholder}" TextWrapping="Wrap" />
-        <Grid Margin="0,16,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="150" />
-                <ColumnDefinition Width="120" />
-            </Grid.ColumnDefinitions>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-            <Label Content="Receiver latitude" Padding="0,4" />
-            <TextBox Grid.Column="1" Text="{Binding ReceiverLatitude, UpdateSourceTrigger=LostFocus}" />
-            <Label Grid.Row="1" Content="Receiver longitude" Padding="0,4" />
-            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ReceiverLongitude, UpdateSourceTrigger=LostFocus}" />
-        </Grid>
-    </StackPanel>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="12">
+            <TextBlock Text="Station" FontWeight="SemiBold" Margin="0,0,0,6" />
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="150" />
+                    <ColumnDefinition Width="120" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Label Content="Receiver latitude" Padding="0,4" />
+                <TextBox Grid.Column="1" Text="{Binding ReceiverLatitude, UpdateSourceTrigger=LostFocus}" />
+                <Label Grid.Row="1" Content="Receiver longitude" Padding="0,4" />
+                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ReceiverLongitude, UpdateSourceTrigger=LostFocus}" />
+                <Label Grid.Row="2" Content="Receiver altitude (m)" Padding="0,4" />
+                <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding ReceiverAltitudeMeters, UpdateSourceTrigger=LostFocus}" />
+            </Grid>
+
+            <TextBlock Text="SondeHub" FontWeight="SemiBold" Margin="0,20,0,6" />
+            <CheckBox Content="Upload decoded sondes to SondeHub (tracker.sondehub.org)"
+                      IsChecked="{Binding SondeHubEnabled}" Margin="0,0,0,6" />
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="150" />
+                    <ColumnDefinition Width="260" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Label Content="Callsign" Padding="0,4" />
+                <TextBox Grid.Column="1" Text="{Binding SondeHubCallsign, UpdateSourceTrigger=LostFocus}" />
+                <Label Grid.Row="1" Content="Antenna" Padding="0,4" />
+                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding SondeHubAntenna, UpdateSourceTrigger=LostFocus}" />
+                <Label Grid.Row="2" Content="Contact e-mail (optional)" Padding="0,4" />
+                <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding SondeHubContactEmail, UpdateSourceTrigger=LostFocus}" />
+            </Grid>
+            <CheckBox Content="Show my station on the SondeHub map (uses the receiver position above)"
+                      IsChecked="{Binding SondeHubShareStation}" Margin="0,8,0,0" />
+            <CheckBox Content="Test mode: SondeHub checks the data but does not store it"
+                      IsChecked="{Binding SondeHubTestMode}" Margin="0,4,0,0" />
+            <TextBlock TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left" Margin="0,6,0,0" Foreground="DimGray"
+                       Text="SondeHub blocks uploads from new software until it has checked sample data. Keep test mode on, send the logs below to support@sondehub.org (at least 30 minutes for each sonde type), and turn test mode off once SondeHub has allowed StratoTrace. Recordings replayed from file are never uploaded. Uploaded data is shared under CC BY-SA." />
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <Button Content="Open upload logs" Padding="8,2" Command="{Binding OpenSondeHubLogCommand}" />
+                <TextBlock Text="{Binding SondeHubStatus}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
 </UserControl>
