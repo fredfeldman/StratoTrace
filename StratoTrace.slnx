@@ -1,0 +1,33 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/StratoTrace.App/StratoTrace.App.csproj" />
+    <Project Path="src/StratoTrace.Core/StratoTrace.Core.csproj" />
+    <Project Path="src/StratoTrace.Data/StratoTrace.Data.csproj" />
+    <Project Path="src/StratoTrace.Decoders/StratoTrace.Decoders.csproj" />
+    <Project Path="src/StratoTrace.Dsp/StratoTrace.Dsp.csproj" />
+    <Project Path="src/StratoTrace.Export/StratoTrace.Export.csproj" />
+    <Project Path="src/StratoTrace.Mapping/StratoTrace.Mapping.csproj" />
+    <Project Path="src/StratoTrace.Rotator/StratoTrace.Rotator.csproj" />
+    <Project Path="src/StratoTrace.Sdr/StratoTrace.Sdr.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/StratoTrace.Core.Tests/StratoTrace.Core.Tests.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="tests/StratoTrace.Data.Tests/StratoTrace.Data.Tests.csproj" />
+    <Project Path="tests/StratoTrace.Decoders.Tests/StratoTrace.Decoders.Tests.csproj" />
+    <Project Path="tests/StratoTrace.Dsp.Tests/StratoTrace.Dsp.Tests.csproj" />
+    <Project Path="tests/StratoTrace.Export.Tests/StratoTrace.Export.Tests.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="tests/StratoTrace.Rotator.Tests/StratoTrace.Rotator.Tests.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="tests/StratoTrace.Sdr.Tests/StratoTrace.Sdr.Tests.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="tests/StratoTrace.StubDecoder/StratoTrace.StubDecoder.csproj">
+      <Platform Project="x64" />
+    </Project>
+  </Folder>
+</Solution>

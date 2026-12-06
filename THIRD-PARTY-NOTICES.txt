@@ -1,0 +1,100 @@
+StratoTrace - Third-Party Components and Licensing Boundaries
+============================================================
+
+This file records which third-party components StratoTrace uses and, critically, HOW it uses
+them. The "how" is what determines whether their licences reach the StratoTrace application.
+
+Nothing here is legal advice. If StratoTrace is distributed commercially, have counsel confirm
+the arrangement below.
+
+
+1. rs1729 / RS radiosonde decoders  -  GPL-3.0
+------------------------------------------------------------
+Source:  https://github.com/rs1729/RS
+Used as: SEPARATE EXECUTABLES ONLY (rs41mod.exe, rs92mod.exe, dfm09mod.exe, ...)
+
+StratoTrace communicates with these decoders exclusively at arm's length:
+
+  * They run as independent OS processes.
+  * IQ samples go in over stdin; JSON telemetry comes back over stdout; diagnostics over stderr.
+  * Only data crosses the boundary. No headers, no structs, no function calls, no shared memory.
+
+This separation is what keeps the GPL-3.0 obligation attached to the decoder executables rather
+than to the StratoTrace application.
+
+RULES THAT MUST NOT BE BROKEN
+-----------------------------
+  DO NOT link the decoder sources or objects into any StratoTrace assembly.
+  DO NOT build the decoders as a DLL and P/Invoke or DllImport them.
+  DO NOT copy rs1729 source code into src/.
+  DO NOT embed decoder source in StratoTrace source files.
+
+Any of the above would very likely make the StratoTrace application a derivative work of a
+GPL-3.0 program, requiring the whole application to be released under GPL-3.0.
+
+Enforced by construction in:
+  src/StratoTrace.Decoders/DecoderProcessHost.cs   - System.Diagnostics.Process + stdio only
+
+WHAT IS NOT GPL-DERIVED
+-----------------------
+  * src/StratoTrace.Decoders/SondeJsonParser.cs was written against the decoders' JSON output
+    format. A data interchange format is a factual interface, not copyrightable expression.
+  * src/StratoTrace.Decoders/DecoderProcessOptions.cs records command-line flag names. Likewise
+    a factual interface.
+  Neither file contains, or is translated from, rs1729 source code.
+
+MODIFICATIONS TO THE GPL WORK
+-----------------------------
+  native/patches/rs-stream-read.c.inc modifies demod_mod.c and is therefore itself GPL-3.0.
+  It is kept in native/patches, is applied only at decoder build time, and is never compiled
+  into the application.
+
+IF YOU DISTRIBUTE THE DECODER BINARIES
+--------------------------------------
+  Shipping the StratoTrace application alongside the GPL decoder executables is a "mere
+  aggregation" under GPL-3.0 section 5, which is permitted. However, the decoder executables
+  themselves remain GPL-3.0, so you must:
+
+    a) Convey the complete corresponding source for them - the rs1729 sources at the revision
+       used, PLUS native/patches/rs-stream-read.c.inc, PLUS native/build-decoders.ps1 as the
+       scripts used to control compilation.
+    b) Include a copy of the GPL-3.0 licence text.
+    c) Keep the licence and copyright notices intact.
+
+  The simplest way to avoid these obligations entirely is NOT to ship them: native/bin is
+  git-ignored, and native/build-decoders.ps1 lets an end user build the decoders themselves
+  from upstream sources on their own machine.
+
+
+2. SoapySDR  -  Boost Software License 1.0
+------------------------------------------------------------
+Source:  https://github.com/pothosware/SoapySDR
+Used as: native shared library, loaded at runtime via P/Invoke.
+
+The Boost licence is permissive and imposes no reciprocal obligation, so linking is fine.
+Note that individual SoapySDR driver MODULES have their own licences and several are GPL
+(for example SoapySDRPlay3). Those modules are loaded by the SoapySDR runtime as plugins and
+are not linked into StratoTrace; StratoTrace only ever calls the Boost-licensed SoapySDR C API.
+Do not ship GPL driver modules without meeting their terms - prefer having the user install a
+SoapySDR distribution (such as PothosSDR) themselves.
+
+
+3. Reference clones under SDRReferences/  -  various, several GPL
+------------------------------------------------------------
+  acarsdec (GPL), AetherSDR, Beagle_SDR_GPS, CubicSDR, ground-station (GPL-3.0), rs1729-RS (GPL-3.0)
+
+These are read-only design references. They are git-ignored, are never compiled as part of the
+solution, and NO code is copied from them into src/. They exist to study approaches only.
+
+
+4. NuGet packages
+------------------------------------------------------------
+  CommunityToolkit.Mvvm ........ MIT
+  Microsoft.Extensions.* ....... MIT
+  Microsoft.EntityFrameworkCore  MIT
+  Serilog.* .................... Apache-2.0
+  ScottPlot / ScottPlot.WPF .... MIT
+  Mapsui.Wpf ................... MIT
+  xunit / SkippableFact ........ Apache-2.0 / MIT
+
+All permissive; none impose copyleft obligations on the application.

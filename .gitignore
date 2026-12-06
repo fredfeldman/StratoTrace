@@ -1,0 +1,33 @@
+## .NET build output
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+artifacts/
+*.user
+*.suo
+
+## Local tooling / IDE
+.vs/
+.idea/
+
+## App runtime data
+*.db
+*.db-shm
+*.db-wal
+logs/
+tiles/
+
+## Native SDR / decoder binaries vendored by native/build-decoders.ps1
+native/bin/
+
+## Scratch copy of the GPL-3.0 rs1729 sources produced during the decoder build.
+## Keeping it untracked ensures no GPL source enters this repository.
+native/build/
+
+## Read-only upstream clones kept for reference only (see StratoTracePlan.md)
+SDRReferences/
+
+## Large local test data (reference IQ capture and its archive)
+*.wav
+*.zip

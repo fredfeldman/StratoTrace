@@ -1,0 +1,916 @@
+﻿using System.Collections.ObjectModel;
+using System.IO;
+using System.Threading.Channels;
+using System.Windows.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Microsoft.Extensions.Logging;
+using StratoTrace.App.Services;
+using StratoTrace.Core;
+using StratoTrace.Dsp;
+using StratoTrace.Sdr;
+
+namespace StratoTrace.App.ViewModels;
+
+public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
+{
+    private const int FftSize = 2048;
+    private const int WaterfallRows = 200;
+
+    private readonly RadioSession _session;
+    private readonly IqRecorder _recorder;
+    private readonly SondeTuningService _tuning;
+    private readonly BandScanService _bandScan;
+    private readonly MultiDecodeService _decoders;
+    private readonly ILogger<RadioViewModel> _logger;
+    private readonly SpectrumAnalyzer _analyzer = new(FftSize, WindowFunction.BlackmanHarris);
+    private readonly CarrierDetector _detector = new();
+    private readonly float[] _spectrumScratch = new float[FftSize];
+    private readonly double[] _scanAccumulator = new double[FftSize];
+    private readonly DispatcherTimer _renderTimer;
+    private readonly DispatcherTimer _recordingTimer;
+
+    private int _scanFramesRemaining;
+    private int _scanFramesCollected;
+    private CancellationTokenSource? _bandScanCts;
+
+    private IRadioDevice? _device;
+    private ChannelReader<IqBlock>? _spectrumFeed;
+    private CancellationTokenSource? _pumpCts;
+    private Task? _pumpTask;
+    private double[] _sampleRateOptions = [2.048e6];
+    private string? _preferredDeviceString;
+    private volatile bool _spectrumDirty;
+
+    public RadioViewModel(
+        RadioSession session,
+        IqRecorder recorder,
+        SondeTuningService tuning,
+        BandScanService bandScan,
+        MultiDecodeService decoders,
+        ILogger<RadioViewModel> logger)
+    {
+        _session = session;
+        _recorder = recorder;
+        _tuning = tuning;
+        _bandScan = bandScan;
+        _decoders = decoders;
+        _logger = logger;
+
+        // A sonde is only a few kHz wide, so centring the radio on it is always valid.
+        tuning.TuneRequested += (_, e) => FrequencyMhz = e.FrequencyMhz;
+
+        // A band sweep retunes the radio, which would cut every running decoder off its sonde.
+        decoders.ChannelsChanged += (_, _) =>
+            App.Current?.Dispatcher.InvokeAsync(ScanBandCommand.NotifyCanExecuteChanged);
+
+        SpectrumDb = new double[FftSize];
+        Waterfall = new double[WaterfallRows, FftSize];
+        Array.Fill(SpectrumDb, -120d);
+
+        // Decouple the render rate from the sample rate; the SDR delivers far faster than the eye needs.
+        _renderTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(50),
+        };
+        _renderTimer.Tick += (_, _) =>
+        {
+            if (_spectrumDirty)
+            {
+                _spectrumDirty = false;
+                SpectrumUpdated?.Invoke(this, EventArgs.Empty);
+            }
+        };
+
+        _recordingTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(500),
+        };
+        _recordingTimer.Tick += (_, _) => RefreshRecordingStatus();
+
+        // Raised on the writer thread when the disk write fails (disk full, device removed).
+        _recorder.RecordingFailed += (_, ex) => App.Current?.Dispatcher.InvokeAsync(async () =>
+        {
+            if (!IsRecording)
+            {
+                return;
+            }
+
+            await StopRecordingAsync();
+            Status = $"Recording stopped: {ex.Message}";
+        });
+    }
+
+    /// <summary>Raised on the UI thread when a new spectrum frame is ready to draw.</summary>
+    public event EventHandler? SpectrumUpdated;
+
+    public ObservableCollection<RadioDeviceInfo> Devices { get; } = [];
+
+    public ObservableCollection<string> Antennas { get; } = [];
+
+    /// <summary>Signals found by the last scan of the tuned window.</summary>
+    public ObservableCollection<CarrierCandidate> Candidates { get; } = [];
+
+    public double[] SpectrumDb { get; }
+
+    public double[,] Waterfall { get; }
+
+    public IReadOnlyList<double> SampleRateOptions => _sampleRateOptions;
+
+    public double MinFrequencyMhz { get; private set; } = 0.001;
+
+    public double MaxFrequencyMhz { get; private set; } = 2000;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand))]
+    private RadioDeviceInfo? _selectedDevice;
+
+    [ObservableProperty]
+    private string? _selectedAntenna;
+
+    [ObservableProperty]
+    private double _frequencyMhz = 403.0;
+
+    [ObservableProperty]
+    private double _sampleRate = 2.048e6;
+
+    [ObservableProperty]
+    private double _gain = 30;
+
+    [ObservableProperty]
+    private bool _automaticGain = true;
+
+    [ObservableProperty]
+    private double _frequencyCorrectionPpm;
+
+    [ObservableProperty]
+    private bool _biasTee;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(
+        nameof(StartCommand),
+        nameof(StopCommand),
+        nameof(StartRecordingCommand),
+        nameof(ScanCommand),
+        nameof(ScanBandCommand))]
+    private bool _isStreaming;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartRecordingCommand), nameof(StopRecordingCommand))]
+    private bool _isRecording;
+
+    [ObservableProperty]
+    private string _recordingStatus = "Not recording";
+
+    [ObservableProperty]
+    private string _captureDirectory = IqRecorder.DefaultDirectory;
+
+    [ObservableProperty]
+    private string _captureNote = string.Empty;
+
+    [ObservableProperty]
+    private string _status = "Idle";
+
+    [ObservableProperty]
+    private double _bandStartMhz = 400.0;
+
+    [ObservableProperty]
+    private double _bandEndMhz = 406.0;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ScanBandCommand), nameof(CancelScanCommand))]
+    private bool _isScanningBand;
+
+    [ObservableProperty]
+    private double _scanProgress;
+
+    [ObservableProperty]
+    private string _hardwareDescription = string.Empty;
+
+    [RelayCommand]
+    private void RefreshDevices()
+    {
+        Devices.Clear();
+
+        try
+        {
+            foreach (var device in _session.Enumerate())
+            {
+                Devices.Add(device);
+            }
+
+            SelectedDevice = Devices.FirstOrDefault(d => d.DeviceString == _preferredDeviceString)
+                ?? Devices.FirstOrDefault();
+            Status = Devices.Count switch
+            {
+                0 => "No SDR detected. Check the device is connected and its driver module is installed.",
+                1 => $"Found {Devices[0].Label}",
+                _ => $"Found {Devices.Count} devices",
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Device enumeration failed");
+            Status = $"Enumeration failed: {ex.Message}";
+        }
+    }
+
+    private bool CanStart() => SelectedDevice is not null && !IsStreaming;
+
+    [RelayCommand(CanExecute = nameof(CanStart))]
+    private async Task StartAsync()
+    {
+        if (SelectedDevice is null)
+        {
+            return;
+        }
+
+        try
+        {
+            Status = $"Opening {SelectedDevice.Label}...";
+
+            // Subscribe before the session starts so no blocks are missed.
+            _spectrumFeed = _session.Subscribe();
+
+            // The session calls back from a worker thread; the capabilities update bound collections.
+            _device = await _session.StartAsync(SelectedDevice, device =>
+                App.Current.Dispatcher.Invoke(() =>
+                {
+                    ApplyCapabilities(device);
+                    ApplySettings(device);
+                }));
+
+            StartPump(_spectrumFeed);
+            IsStreaming = true;
+            Status = $"Streaming {_device.SampleRate / 1e6:F3} MS/s at {_device.CenterFrequency / 1e6:F4} MHz";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to start streaming");
+            await StopAsync();
+            Status = $"Start failed: {ex.Message}";
+        }
+    }
+
+    private bool CanStop() => IsStreaming;
+
+    [RelayCommand(CanExecute = nameof(CanStop))]
+    private async Task StopAsync()
+    {
+        _renderTimer.Stop();
+
+        if (IsRecording)
+        {
+            await StopRecordingAsync();
+        }
+
+        if (_pumpCts is not null)
+        {
+            await _pumpCts.CancelAsync();
+        }
+
+        if (_pumpTask is not null)
+        {
+            try
+            {
+                await _pumpTask;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        _pumpCts?.Dispose();
+        _pumpCts = null;
+        _pumpTask = null;
+        _device = null;
+
+        if (_spectrumFeed is not null)
+        {
+            _session.Unsubscribe(_spectrumFeed);
+            _spectrumFeed = null;
+        }
+
+        await _session.StopAsync();
+
+        IsStreaming = false;
+        Status = "Stopped";
+    }
+
+    private bool CanStartRecording() => IsStreaming && !IsRecording;
+
+    [RelayCommand(CanExecute = nameof(CanStartRecording))]
+    private void StartRecording()
+    {
+        if (_device is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var path = Path.Combine(
+                CaptureDirectory,
+                IqRecorder.BuildFileName(_device.CenterFrequency, _device.SampleRate));
+
+            _recorder.Device = _device.Info.Label;
+            _recorder.Antenna = SelectedAntenna;
+            _recorder.Note = string.IsNullOrWhiteSpace(CaptureNote) ? null : CaptureNote;
+
+            // The recorder owns the subscription, so a failed start or a write error releases it.
+            _recorder.Start(() => _session.Subscribe(capacity: 64), _session.Unsubscribe, path);
+
+            IsRecording = true;
+            _recordingTimer.Start();
+            Status = $"Recording to {Path.GetFileName(path)}";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to start recording");
+            Status = $"Recording failed: {ex.Message}";
+            IsRecording = false;
+        }
+    }
+
+    private bool CanStopRecording() => IsRecording;
+
+    [RelayCommand(CanExecute = nameof(CanStopRecording))]
+    private async Task StopRecordingAsync()
+    {
+        _recordingTimer.Stop();
+
+        var path = await _recorder.StopAsync();
+
+        IsRecording = false;
+        RefreshRecordingStatus();
+
+        if (path is not null)
+        {
+            Status = $"Saved {Path.GetFileName(path)} ({_recorder.SampleCount:N0} samples)";
+        }
+    }
+
+    /// <summary>
+    /// Averages several spectra and looks for sonde carriers in the tuned window. Radiosondes are
+    /// 2-FSK, so a matched tone pair identifies one far more reliably than a single peak.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanStop))]
+    private void Scan()
+    {
+        Array.Clear(_scanAccumulator);
+        _scanFramesCollected = 0;
+
+        // About two seconds of spectra, enough to average through fading.
+        _scanFramesRemaining = 40;
+
+        Candidates.Clear();
+        Status = "Scanning the tuned window...";
+    }
+
+    [RelayCommand]
+    private void TuneToCandidate(CarrierCandidate? candidate)
+    {
+        if (candidate is null)
+        {
+            return;
+        }
+
+        var sondeType = candidate.SondeType ?? SondeType.Rs41;
+        _tuning.RequestTune(candidate.FrequencyHz / 1e6, sondeType);
+        Status = $"Tuned to {sondeType} candidate at {candidate.FrequencyHz / 1e6:F4} MHz";
+    }
+
+    /// <summary>Decodes a candidate in place — no retuning, so other channels keep running.</summary>
+    [RelayCommand]
+    private async Task DecodeCandidateAsync(CarrierCandidate? candidate)
+    {
+        if (candidate is null)
+        {
+            return;
+        }
+
+        var sondeType = await EnsureClassifiedAsync(candidate);
+        if (sondeType is null)
+        {
+            Status = $"Could not identify the signal at {candidate.FrequencyHz / 1e6:F4} MHz; " +
+                     "choose a decoder on the Decode tab.";
+            return;
+        }
+
+        var channel = await _decoders.StartChannelAsync(sondeType.Value, candidate.FrequencyHz / 1e6);
+        Status = channel is not null
+            ? $"Decoding {sondeType.Value} at {candidate.FrequencyHz / 1e6:F4} MHz ({_decoders.Channels.Count} active)"
+            : $"Could not decode {candidate.FrequencyHz / 1e6:F4} MHz as {sondeType.Value}";
+    }
+
+    /// <summary>Starts a decoder for every candidate that fits in the tuned window.</summary>
+    [RelayCommand]
+    private async Task DecodeAllCandidatesAsync()
+    {
+        var started = 0;
+        var candidates = Candidates.ToArray();
+
+        // Classification records a few seconds of each signal; do them together off the one stream.
+        var types = await Task.WhenAll(candidates.Select(EnsureClassifiedAsync));
+
+        for (var i = 0; i < candidates.Length; i++)
+        {
+            var candidate = candidates[i];
+            var sondeType = types[i];
+            if (sondeType is null)
+            {
+                continue;
+            }
+
+            if (await _decoders.StartChannelAsync(sondeType.Value, candidate.FrequencyHz / 1e6) is not null)
+            {
+                started++;
+            }
+        }
+
+        Status = started > 0
+            ? $"Started {started} decoder(s); {_decoders.Channels.Count} active"
+            : "No classified candidates could be decoded.";
+    }
+
+    /// <summary>
+    /// Returns the candidate's sonde type, running dft_detect on it first when the scan could not
+    /// say. The identified type is written back into <see cref="Candidates"/> so the list shows it.
+    /// </summary>
+    private async Task<SondeType?> EnsureClassifiedAsync(CarrierCandidate candidate)
+    {
+        if (candidate.SondeType is { } known && known != global::StratoTrace.Core.SondeType.Unknown)
+        {
+            return known;
+        }
+
+        Status = $"Identifying the signal at {candidate.FrequencyHz / 1e6:F4} MHz...";
+        var type = await _decoders.ClassifyAsync(candidate.FrequencyHz / 1e6);
+        if (type is null)
+        {
+            return null;
+        }
+
+        var index = Candidates.IndexOf(candidate);
+        if (index >= 0)
+        {
+            Candidates[index] = candidate with { SondeType = type };
+        }
+
+        return type;
+    }
+
+    private void CompleteScan()
+    {
+        var device = _device;
+        if (device is null || _scanFramesCollected == 0)
+        {
+            return;
+        }
+
+        var averaged = new float[FftSize];
+        for (var i = 0; i < FftSize; i++)
+        {
+            averaged[i] = (float)(_scanAccumulator[i] / _scanFramesCollected);
+        }
+
+        var candidates = _detector.Detect(averaged, device.CenterFrequency, device.SampleRate).ToList();
+
+        App.Current?.Dispatcher.InvokeAsync(() =>
+        {
+            Candidates.Clear();
+            foreach (var candidate in candidates)
+            {
+                Candidates.Add(candidate);
+            }
+
+            var pairs = candidates.Count(candidate => candidate.IsFskPair);
+            Status = candidates.Count == 0
+                ? "Scan found no signals above the noise floor."
+                : $"Scan found {candidates.Count} signal(s), {pairs} matching an FSK sonde pattern.";
+        });
+    }
+
+    private bool CanScanBand() => IsStreaming && !IsScanningBand && !_decoders.IsDecoding;
+
+    /// <summary>
+    /// Sweeps the whole band by retuning across it. Reception is interrupted while this runs, so
+    /// any active decode should be stopped first.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanScanBand))]
+    private async Task ScanBandAsync()
+    {
+        _bandScanCts = new CancellationTokenSource();
+        IsScanningBand = true;
+        ScanProgress = 0;
+        Candidates.Clear();
+
+        try
+        {
+            var progress = new Progress<BandScanProgress>(report =>
+            {
+                ScanProgress = report.PercentComplete;
+                Status =
+                    $"Scanning {report.CurrentFrequencyHz / 1e6:F3} MHz " +
+                    $"({report.SegmentIndex}/{report.SegmentCount}), {report.CandidatesSoFar} hit(s)";
+            });
+
+            var results = await _bandScan.ScanAsync(
+                _session,
+                new BandScanOptions { StartHz = BandStartMhz * 1e6, EndHz = BandEndMhz * 1e6 },
+                progress,
+                _bandScanCts.Token);
+
+            foreach (var candidate in results)
+            {
+                Candidates.Add(candidate);
+            }
+
+            var pairs = results.Count(candidate => candidate.IsFskPair);
+            Status = results.Count == 0
+                ? $"Swept {BandStartMhz:F1}-{BandEndMhz:F1} MHz, nothing found."
+                : $"Swept {BandStartMhz:F1}-{BandEndMhz:F1} MHz: {results.Count} signal(s), {pairs} FSK pair(s).";
+        }
+        catch (OperationCanceledException)
+        {
+            Status = "Band scan cancelled.";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Band scan failed");
+            Status = $"Band scan failed: {ex.Message}";
+        }
+        finally
+        {
+            _bandScanCts?.Dispose();
+            _bandScanCts = null;
+            IsScanningBand = false;
+            ScanProgress = 0;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(IsScanningBand))]
+    private void CancelScan() => _bandScanCts?.Cancel();
+
+    [RelayCommand]
+    private void OpenCaptureFolder()
+    {
+        Directory.CreateDirectory(CaptureDirectory);
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = CaptureDirectory,
+            UseShellExecute = true,
+        });
+    }
+
+    /// <summary>Runs the session from a recorded capture, so the whole app works with no hardware.</summary>
+    [RelayCommand]
+    private async Task ReplayCaptureAsync()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Replay IQ capture",
+            Filter = "IQ captures (*.wav;*.cf32)|*.wav;*.cf32|WAV IQ (*.wav)|*.wav|Raw CF32 (*.cf32)|*.cf32",
+            InitialDirectory = Directory.Exists(CaptureDirectory) ? CaptureDirectory : null,
+        };
+
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        await ReplayPathAsync(dialog.FileName);
+    }
+
+    [RelayCommand]
+    private async Task OpenIqWaveAsync()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Open IQ Wave file",
+            Filter = "IQ Wave files (*.wav)|*.wav",
+            InitialDirectory = Directory.Exists(CaptureDirectory) ? CaptureDirectory : null,
+            CheckFileExists = true,
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            await ReplayPathAsync(dialog.FileName);
+        }
+    }
+
+    private async Task ReplayPathAsync(string path)
+    {
+        try
+        {
+            await StopAsync();
+
+            _spectrumFeed = _session.Subscribe();
+            _device = await _session.StartReplayAsync(path);
+
+            FrequencyMhz = _device.CenterFrequency / 1e6;
+            SampleRate = _device.SampleRate;
+            HardwareDescription =
+                $"Replay: {Path.GetFileName(path)}  |  " +
+                $"{_device.SampleRate / 1e3:N0} kS/s  |  centre {_device.CenterFrequency / 1e6:F4} MHz";
+
+            StartPump(_spectrumFeed);
+            IsStreaming = true;
+            Status = $"Replaying {Path.GetFileName(path)}";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to replay capture");
+            await StopAsync();
+            Status = $"Replay failed: {ex.Message}";
+        }
+    }
+
+    /// <summary>Restores the saved radio settings. Called once at startup, before any device opens.</summary>
+    public void ApplySettings(AppSettings settings)
+    {
+        _preferredDeviceString = settings.DeviceString;
+        SelectedAntenna = settings.Antenna ?? SelectedAntenna;
+        FrequencyMhz = settings.FrequencyMhz ?? FrequencyMhz;
+        if (settings.SampleRate is { } rate && rate > 0)
+        {
+            // The real list arrives with the device; until then offer the saved rate so the
+            // combo box isn't blank.
+            _sampleRateOptions = [rate];
+            OnPropertyChanged(nameof(SampleRateOptions));
+            SampleRate = rate;
+        }
+
+        Gain = settings.Gain ?? Gain;
+        AutomaticGain = settings.AutomaticGain ?? AutomaticGain;
+        FrequencyCorrectionPpm = settings.FrequencyCorrectionPpm ?? FrequencyCorrectionPpm;
+        BiasTee = settings.BiasTee ?? BiasTee;
+        CaptureDirectory = string.IsNullOrWhiteSpace(settings.CaptureDirectory)
+            ? CaptureDirectory
+            : settings.CaptureDirectory;
+        BandStartMhz = settings.BandStartMhz ?? BandStartMhz;
+        BandEndMhz = settings.BandEndMhz ?? BandEndMhz;
+    }
+
+    public AppSettings CaptureSettings(AppSettings settings) => settings with
+    {
+        DeviceString = SelectedDevice?.DeviceString ?? _preferredDeviceString,
+        Antenna = SelectedAntenna,
+        FrequencyMhz = FrequencyMhz,
+        SampleRate = SampleRate,
+        Gain = Gain,
+        AutomaticGain = AutomaticGain,
+        FrequencyCorrectionPpm = FrequencyCorrectionPpm,
+        BiasTee = BiasTee,
+        CaptureDirectory = CaptureDirectory,
+        BandStartMhz = BandStartMhz,
+        BandEndMhz = BandEndMhz,
+    };
+
+    private void RefreshRecordingStatus() =>
+        RecordingStatus = IsRecording
+            ? $"Recording {_recorder.Duration:hh\\:mm\\:ss}  |  {_recorder.BytesWritten / 1024d / 1024d:F1} MB"
+            : "Not recording";
+
+    partial void OnFrequencyMhzChanged(double value) =>
+        Apply(device => device.SetCenterFrequency(device.Capabilities.FrequencyRange.Clamp(value * 1e6)));
+
+    partial void OnGainChanged(double value)
+    {
+        if (!AutomaticGain)
+        {
+            Apply(device => device.SetGain(value));
+        }
+    }
+
+    partial void OnAutomaticGainChanged(bool value) => Apply(device =>
+    {
+        if (device.Capabilities.SupportsAutomaticGain)
+        {
+            device.SetAutomaticGain(value);
+        }
+
+        if (!value)
+        {
+            device.SetGain(Gain);
+        }
+    });
+
+    partial void OnFrequencyCorrectionPpmChanged(double value) =>
+        Apply(device => device.SetFrequencyCorrection(value));
+
+    partial void OnSelectedAntennaChanged(string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            Apply(device => device.SetAntenna(value));
+        }
+    }
+
+    partial void OnBiasTeeChanged(bool value) => Apply(device => ApplyBiasTee(device, value));
+
+    private static void ApplyBiasTee(IRadioDevice device, bool value)
+    {
+        var key = device.Info.Driver switch
+        {
+            "sdrplay" => DriverSettings.SdrPlay.BiasTee,
+            "hackrf" => DriverSettings.HackRf.BiasTee,
+            "airspy" => DriverSettings.Airspy.BiasTee,
+            _ => null,
+        };
+
+        if (key is not null)
+        {
+            device.WriteDriverSetting(key, value ? "true" : "false");
+        }
+    }
+
+    private void ApplyCapabilities(IRadioDevice device)
+    {
+        var capabilities = device.Capabilities;
+
+        HardwareDescription =
+            $"{capabilities.HardwareKey}  |  {capabilities.FrequencyRange.Minimum / 1e6:F3}-" +
+            $"{capabilities.FrequencyRange.Maximum / 1e6:F0} MHz  |  gain stages: " +
+            $"{string.Join(", ", capabilities.GainElements.Select(element => element.Name))}";
+
+        MinFrequencyMhz = capabilities.FrequencyRange.Minimum / 1e6;
+        MaxFrequencyMhz = capabilities.FrequencyRange.Maximum / 1e6;
+        OnPropertyChanged(nameof(MinFrequencyMhz));
+        OnPropertyChanged(nameof(MaxFrequencyMhz));
+
+        Antennas.Clear();
+        foreach (var antenna in capabilities.Antennas)
+        {
+            Antennas.Add(antenna);
+        }
+
+        SelectedAntenna = SelectedAntenna is { } previous && Antennas.Contains(previous)
+            ? previous
+            : Antennas.FirstOrDefault();
+
+        _sampleRateOptions = capabilities.SampleRates.Count > 0
+            ? [.. capabilities.SampleRates.Where(rate => rate is >= 250_000 and <= 10_000_000)]
+            : [2.048e6];
+
+        if (_sampleRateOptions.Length == 0)
+        {
+            _sampleRateOptions = [capabilities.MaxSampleRate > 0 ? capabilities.MaxSampleRate : 2.048e6];
+        }
+
+        OnPropertyChanged(nameof(SampleRateOptions));
+
+        if (!_sampleRateOptions.Contains(SampleRate))
+        {
+            SampleRate = _sampleRateOptions.Contains(2.048e6) ? 2.048e6 : _sampleRateOptions[0];
+        }
+    }
+
+    private void ApplySettings(IRadioDevice device)
+    {
+        device.SetSampleRate(SampleRate);
+        device.SetCenterFrequency(device.Capabilities.FrequencyRange.Clamp(FrequencyMhz * 1e6));
+
+        if (device.Capabilities.SupportsAutomaticGain)
+        {
+            device.SetAutomaticGain(AutomaticGain);
+        }
+
+        if (!AutomaticGain)
+        {
+            device.SetGain(Gain);
+        }
+
+        if (FrequencyCorrectionPpm != 0)
+        {
+            device.SetFrequencyCorrection(FrequencyCorrectionPpm);
+        }
+
+        // _device is not set yet while the session configures the radio, so the change handlers
+        // for these were no-ops: apply them here.
+        if (!string.IsNullOrWhiteSpace(SelectedAntenna))
+        {
+            device.SetAntenna(SelectedAntenna);
+        }
+
+        ApplyBiasTee(device, BiasTee);
+    }
+
+    private void StartPump(ChannelReader<IqBlock> source)
+    {
+        var cts = new CancellationTokenSource();
+        _pumpCts = cts;
+        _pumpTask = Task.Run(() => PumpAsync(source, cts.Token));
+        _renderTimer.Start();
+    }
+
+    private async Task PumpAsync(ChannelReader<IqBlock> source, CancellationToken cancellationToken)
+    {
+        string? endReason = null;
+
+        try
+        {
+            await foreach (var block in source.ReadAllAsync(cancellationToken))
+            {
+                using (block)
+                {
+                    if (block.Length >= FftSize)
+                    {
+                        _analyzer.Process(block.Span[..FftSize], _spectrumScratch);
+                        UpdateSpectrum();
+                    }
+                }
+            }
+
+            // The feed ended without Stop: the device failed or a non-looping replay finished.
+            endReason = "Stream ended";
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Spectrum pump failed");
+            endReason = $"Stream failed: {ex.Message}";
+        }
+
+        if (endReason is not null && !cancellationToken.IsCancellationRequested)
+        {
+            App.Current?.Dispatcher.InvokeAsync(async () =>
+            {
+                // Only tear down if this pump is still the current one.
+                if (_pumpCts?.Token != cancellationToken)
+                {
+                    return;
+                }
+
+                _pumpTask = null;
+                await StopAsync();
+                Status = endReason;
+            });
+        }
+    }
+
+    private void UpdateSpectrum()
+    {
+        // Scroll the waterfall down one row, then write the newest spectrum into the top row.
+        Array.Copy(Waterfall, 0, Waterfall, FftSize, (WaterfallRows - 1) * FftSize);
+
+        for (var bin = 0; bin < FftSize; bin++)
+        {
+            double value = _spectrumScratch[bin];
+            SpectrumDb[bin] = value;
+            Waterfall[0, bin] = value;
+        }
+
+        if (_scanFramesRemaining > 0)
+        {
+            for (var bin = 0; bin < FftSize; bin++)
+            {
+                _scanAccumulator[bin] += _spectrumScratch[bin];
+            }
+
+            _scanFramesCollected++;
+
+            if (--_scanFramesRemaining == 0)
+            {
+                CompleteScan();
+            }
+        }
+
+        _spectrumDirty = true;
+    }
+
+    private void Apply(Action<IRadioDevice> action)
+    {
+        var device = _device;
+        if (device is null)
+        {
+            return;
+        }
+
+        try
+        {
+            action(device);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to apply radio setting");
+            Status = ex.Message;
+        }
+    }
+
+    private int _disposed;
+
+    public async ValueTask DisposeAsync()
+    {
+        // Runs once, from MainWindow.Closing on the UI thread. The host disposes singletons again
+        // later on a worker thread, where touching the render timer or bound state is not allowed.
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        await StopAsync();
+    }
+}

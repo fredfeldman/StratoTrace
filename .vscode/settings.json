@@ -1,0 +1,16 @@
+{
+  "dotnet.defaultSolution": "StratoTrace.slnx",
+
+  // SDRReferences holds read-only upstream clones (~6700 files). Keep them browsable in the
+  // Explorer, but out of default search results, file watching, and C# analysis.
+  "search.exclude": {
+    "SDRReferences/**": true,
+    "**/bin/**": true,
+    "**/obj/**": true
+  },
+  "files.watcherExclude": {
+    "**/SDRReferences/**": true,
+    "**/bin/**": true,
+    "**/obj/**": true
+  }
+}

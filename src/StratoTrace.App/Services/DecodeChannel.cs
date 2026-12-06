@@ -1,0 +1,206 @@
+using System.Threading.Channels;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.Extensions.Logging;
+using StratoTrace.Core;
+using StratoTrace.Decoders;
+
+namespace StratoTrace.App.Services;
+
+/// <summary>
+/// One sonde being decoded: its own extractor, decoder process and telemetry collector, fed
+/// from the shared IQ stream. Several of these run side by side, one per sonde in the window.
+/// </summary>
+public sealed partial class DecodeChannel : ObservableObject, IAsyncDisposable
+{
+    private readonly RadioSession _session;
+    private readonly ILogger _logger;
+    private readonly Func<SondeTelemetry, DecodeChannel, CancellationToken, Task> _onTelemetry;
+
+    private SondePipeline? _pipeline;
+    private ChannelReader<IqBlock>? _feed;
+    private CancellationTokenSource? _cts;
+    private Task? _collectTask;
+    private int _disposed;
+
+    public DecodeChannel(
+        SondeType sondeType,
+        double frequencyMhz,
+        string decoderPath,
+        RadioSession session,
+        Func<SondeTelemetry, DecodeChannel, CancellationToken, Task> onTelemetry,
+        ILogger logger)
+    {
+        SondeType = sondeType;
+        FrequencyMhz = frequencyMhz;
+        DecoderPath = decoderPath;
+        _session = session;
+        _onTelemetry = onTelemetry;
+        _logger = logger;
+    }
+
+    public SondeType SondeType { get; }
+
+    public double FrequencyMhz { get; }
+
+    public string DecoderPath { get; }
+
+    public DateTimeOffset StartedAt { get; private set; }
+
+    [ObservableProperty]
+    private string _serialNumber = "-";
+
+    [ObservableProperty]
+    private int _frameCount;
+
+    [ObservableProperty]
+    private int _restartCount;
+
+    [ObservableProperty]
+    private SondeTelemetry? _latest;
+
+    [ObservableProperty]
+    private string _status = "Starting";
+
+    [ObservableProperty]
+    private bool _isRunning;
+
+    /// <summary>Frames per minute, the clearest single indicator of link quality.</summary>
+    [ObservableProperty]
+    private string _frameRate = "-";
+
+    public string Label => $"{SondeType} @ {FrequencyMhz:F4} MHz";
+
+    public event EventHandler<string>? Diagnostic;
+
+    public async Task StartAsync()
+    {
+        StartedAt = DateTimeOffset.UtcNow;
+
+        _pipeline = new SondePipeline(
+            new SondePipelineOptions
+            {
+                SondeType = SondeType,
+                DecoderPath = DecoderPath,
+                SondeFrequencyHz = FrequencyMhz * 1e6,
+            },
+            _logger);
+
+        _pipeline.DecoderDiagnostic += OnDecoderDiagnostic;
+
+        _feed = _session.Subscribe(capacity: 32);
+        _cts = new CancellationTokenSource();
+
+        var token = _cts.Token;
+        await _pipeline.StartAsync(_feed, token);
+
+        var pipeline = _pipeline;
+        _collectTask = Task.Run(() => CollectAsync(pipeline, token), token);
+
+        IsRunning = true;
+        Status = "Waiting for frames";
+    }
+
+    /// <summary>Refreshed on a timer by the owner so all channels update together.</summary>
+    public void RefreshStatistics()
+    {
+        if (_pipeline is null)
+        {
+            return;
+        }
+
+        RestartCount = _pipeline.RestartCount;
+
+        var elapsed = DateTimeOffset.UtcNow - StartedAt;
+        FrameRate = elapsed.TotalMinutes > 0.1 && FrameCount > 0
+            ? $"{FrameCount / elapsed.TotalMinutes:F1} /min"
+            : "-";
+    }
+
+    private async Task CollectAsync(SondePipeline pipeline, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (var frame in pipeline.Telemetry.ReadAllAsync(cancellationToken))
+            {
+                await _onTelemetry(frame, this, cancellationToken);
+
+                var dispatcher = App.Current?.Dispatcher;
+                if (dispatcher is null)
+                {
+                    Apply(frame);
+                    continue;
+                }
+
+                await dispatcher.InvokeAsync(() => Apply(frame));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Telemetry collection failed for {Label}", Label);
+        }
+    }
+
+    private void Apply(SondeTelemetry frame)
+    {
+        Latest = frame;
+        FrameCount++;
+        Status = "Decoding";
+
+        if (!string.IsNullOrWhiteSpace(frame.SerialNumber))
+        {
+            SerialNumber = frame.SerialNumber;
+        }
+    }
+
+    private void OnDecoderDiagnostic(object? sender, string line) =>
+        Diagnostic?.Invoke(this, $"[{FrequencyMhz:F3}] {line}");
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        IsRunning = false;
+
+        if (_cts is not null)
+        {
+            await _cts.CancelAsync();
+        }
+
+        if (_pipeline is not null)
+        {
+            _pipeline.DecoderDiagnostic -= OnDecoderDiagnostic;
+            await _pipeline.DisposeAsync();
+            _pipeline = null;
+        }
+
+        if (_collectTask is not null)
+        {
+            try
+            {
+                await _collectTask;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+
+            _collectTask = null;
+        }
+
+        _cts?.Dispose();
+        _cts = null;
+
+        if (_feed is not null)
+        {
+            _session.Unsubscribe(_feed);
+            _feed = null;
+        }
+
+        Status = "Stopped";
+    }
+}

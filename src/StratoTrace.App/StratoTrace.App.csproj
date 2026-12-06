@@ -1,0 +1,31 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\StratoTrace.Core\StratoTrace.Core.csproj" />
+    <ProjectReference Include="..\StratoTrace.Sdr\StratoTrace.Sdr.csproj" />
+    <ProjectReference Include="..\StratoTrace.Dsp\StratoTrace.Dsp.csproj" />
+    <ProjectReference Include="..\StratoTrace.Decoders\StratoTrace.Decoders.csproj" />
+    <ProjectReference Include="..\StratoTrace.Data\StratoTrace.Data.csproj" />
+    <ProjectReference Include="..\StratoTrace.Mapping\StratoTrace.Mapping.csproj" />
+    <ProjectReference Include="..\StratoTrace.Export\StratoTrace.Export.csproj" />
+    <ProjectReference Include="..\StratoTrace.Rotator\StratoTrace.Rotator.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="ScottPlot.WPF" />
+    <PackageReference Include="Serilog.Extensions.Hosting" />
+    <PackageReference Include="Serilog.Sinks.Debug" />
+    <PackageReference Include="Serilog.Sinks.File" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+
+</Project>

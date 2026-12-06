@@ -1,0 +1,191 @@
+using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using StratoTrace.Core;
+
+namespace StratoTrace.Sdr;
+
+/// <summary>
+/// Fans one IQ stream out to several independent consumers. A <see cref="Channel{T}"/> hands each
+/// item to exactly one reader, so the spectrum display and any number of decoders would otherwise
+/// steal samples from each other. Every subscriber receives its own <see cref="IqBlock"/> and is
+/// responsible for disposing it.
+/// </summary>
+public sealed class IqDistributor : IAsyncDisposable
+{
+    private readonly ILogger _logger;
+    private readonly List<Channel<IqBlock>> _subscribers = [];
+    private readonly Lock _gate = new();
+
+    private CancellationTokenSource? _cts;
+    private Task? _pumpTask;
+    private int _disposed;
+
+    public IqDistributor(ILogger<IqDistributor>? logger = null) =>
+        _logger = logger ?? NullLogger<IqDistributor>.Instance;
+
+    public int SubscriberCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _subscribers.Count;
+            }
+        }
+    }
+
+    public bool IsRunning => _pumpTask is { IsCompleted: false };
+
+    /// <summary>
+    /// Adds a consumer. A slow consumer drops its own oldest blocks rather than stalling the
+    /// others, which matters because the decoder must never be starved by the UI.
+    /// </summary>
+    public ChannelReader<IqBlock> Subscribe(int capacity = 8)
+    {
+        ObjectDisposedException.ThrowIf(_disposed != 0, this);
+
+        var channel = Channel.CreateBounded<IqBlock>(
+            new BoundedChannelOptions(capacity)
+            {
+                FullMode = BoundedChannelFullMode.DropOldest,
+                SingleReader = false,
+                SingleWriter = true,
+            },
+            static dropped => dropped.Dispose());
+
+        lock (_gate)
+        {
+            _subscribers.Add(channel);
+        }
+
+        return channel.Reader;
+    }
+
+    public void Unsubscribe(ChannelReader<IqBlock> reader)
+    {
+        Channel<IqBlock>? match = null;
+
+        lock (_gate)
+        {
+            match = _subscribers.FirstOrDefault(channel => ReferenceEquals(channel.Reader, reader));
+            if (match is not null)
+            {
+                _subscribers.Remove(match);
+            }
+        }
+
+        if (match is null)
+        {
+            return;
+        }
+
+        match.Writer.TryComplete();
+        while (match.Reader.TryRead(out var block))
+        {
+            block.Dispose();
+        }
+    }
+
+    public void Start(ChannelReader<IqBlock> source, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ObjectDisposedException.ThrowIf(_disposed != 0, this);
+
+        if (IsRunning)
+        {
+            return;
+        }
+
+        _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+        // Capture the token first: a concurrent StopAsync nulls _cts.
+        var token = _cts.Token;
+        _pumpTask = Task.Run(() => PumpAsync(source, token), CancellationToken.None);
+    }
+
+    public async Task StopAsync()
+    {
+        var cts = Interlocked.Exchange(ref _cts, null);
+        if (cts is not null)
+        {
+            await cts.CancelAsync().ConfigureAwait(false);
+            cts.Dispose();
+        }
+
+        var pump = Interlocked.Exchange(ref _pumpTask, null);
+        if (pump is not null)
+        {
+            try
+            {
+                await pump.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        await StopAsync().ConfigureAwait(false);
+
+        List<Channel<IqBlock>> subscribers;
+        lock (_gate)
+        {
+            subscribers = [.. _subscribers];
+            _subscribers.Clear();
+        }
+
+        foreach (var channel in subscribers)
+        {
+            channel.Writer.TryComplete();
+            while (channel.Reader.TryRead(out var block))
+            {
+                block.Dispose();
+            }
+        }
+    }
+
+    private async Task PumpAsync(ChannelReader<IqBlock> source, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (var block in source.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            {
+                using (block)
+                {
+                    Channel<IqBlock>[] targets;
+                    lock (_gate)
+                    {
+                        targets = [.. _subscribers];
+                    }
+
+                    foreach (var target in targets)
+                    {
+                        var copy = IqBlock.Rent(
+                            block.Length, block.SampleIndex, block.SampleRate, block.CenterFrequency);
+                        block.Span.CopyTo(copy.WritableSpan);
+
+                        if (!target.Writer.TryWrite(copy))
+                        {
+                            copy.Dispose();
+                        }
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "IQ distribution failed");
+        }
+    }
+}

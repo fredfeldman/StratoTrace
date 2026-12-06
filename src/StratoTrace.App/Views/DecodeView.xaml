@@ -1,0 +1,154 @@
+<UserControl x:Class="StratoTrace.App.Views.DecodeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:StratoTrace.App.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:DecodeViewModel}">
+    <UserControl.Resources>
+        <Style TargetType="Label">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Padding" Value="0,0,4,0" />
+        </Style>
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#808080" />
+            <Setter Property="FontSize" Value="11" />
+        </Style>
+        <Style x:Key="FieldValue" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="FontFamily" Value="Consolas" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
+    </UserControl.Resources>
+
+    <DockPanel Margin="8">
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+            <Label Content="Sonde type" />
+            <ComboBox Width="140" ItemsSource="{Binding SondeTypes}" SelectedItem="{Binding SelectedSondeType}" />
+
+            <Label Content="Frequency (MHz)" Margin="12,0,0,0" />
+            <TextBox Width="100" Text="{Binding FrequencyMhz, UpdateSourceTrigger=LostFocus, StringFormat=F4}" />
+            <Button Content="Use radio centre" Margin="6,0,0,0" Padding="8,2"
+                    Command="{Binding UseRadioFrequencyCommand}" />
+
+            <Button Content="Add decoder" Margin="12,0,0,0" Padding="14,2" Command="{Binding StartCommand}"
+                    ToolTip="Starts another decoder alongside any already running." />
+            <Button Content="Stop selected" Margin="6,0,0,0" Padding="10,2" Command="{Binding StopSelectedCommand}" />
+            <Button Content="Stop all" Margin="6,0,0,0" Padding="10,2" Command="{Binding StopAllCommand}" />
+        </WrapPanel>
+
+        <TextBlock DockPanel.Dock="Bottom" Margin="0,6,0,0" Foreground="#808080"
+                   TextWrapping="Wrap" Text="{Binding Status}" />
+        <TextBlock DockPanel.Dock="Bottom" Margin="0,4,0,0" Foreground="#606060"
+                   TextWrapping="Wrap" Text="{Binding DecoderStatus}" />
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="300" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Latest frame -->
+            <Border Grid.Column="0" Padding="10" Margin="0,0,8,0"
+                    BorderThickness="1" BorderBrush="#40808080">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel DataContext="{Binding Latest}">
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="SERIAL" />
+                        <TextBlock Style="{StaticResource FieldValue}" Text="{Binding SerialNumber, FallbackValue=—}" />
+
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="ALTITUDE" />
+                        <TextBlock Style="{StaticResource FieldValue}"
+                                   Text="{Binding AltitudeMeters, StringFormat={}{0:N0} m, FallbackValue=—}" />
+
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="POSITION" />
+                        <TextBlock Style="{StaticResource FieldValue}"
+                                   Text="{Binding Latitude, StringFormat={}{0:F5}, FallbackValue=—}" />
+                        <TextBlock Style="{StaticResource FieldValue}"
+                                   Text="{Binding Longitude, StringFormat={}{0:F5}, FallbackValue=—}" />
+
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="CLIMB RATE" />
+                        <TextBlock Style="{StaticResource FieldValue}"
+                                   Text="{Binding VerticalVelocity, StringFormat={}{0:F1} m/s, FallbackValue=—}" />
+
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="GROUND SPEED" />
+                        <TextBlock Style="{StaticResource FieldValue}"
+                                   Text="{Binding HorizontalVelocity, StringFormat={}{0:F1} m/s, FallbackValue=—}" />
+
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="TEMPERATURE" />
+                        <TextBlock Style="{StaticResource FieldValue}"
+                                   Text="{Binding TemperatureCelsius, StringFormat={}{0:F1} °C, FallbackValue=—}" />
+
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="HUMIDITY" />
+                        <TextBlock Style="{StaticResource FieldValue}"
+                                   Text="{Binding RelativeHumidity, StringFormat={}{0:F1} %, FallbackValue=—}" />
+
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="SATELLITES" />
+                        <TextBlock Style="{StaticResource FieldValue}" Text="{Binding SatelliteCount, FallbackValue=—}" />
+
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="BATTERY" />
+                        <TextBlock Style="{StaticResource FieldValue}"
+                                   Text="{Binding BatteryVolts, StringFormat={}{0:F2} V, FallbackValue=—}" />
+
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="SUBTYPE" />
+                        <TextBlock Style="{StaticResource FieldValue}" Text="{Binding Subtype, FallbackValue=—}" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="110" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="120" />
+                </Grid.RowDefinitions>
+
+                <GroupBox Grid.Row="0" Margin="0,0,0,6">
+                    <GroupBox.Header>
+                        <TextBlock>
+                            <Run Text="Active decoders" />
+                            <Run Text="{Binding ActiveChannelCount, Mode=OneWay, StringFormat=({0})}" />
+                        </TextBlock>
+                    </GroupBox.Header>
+                    <DataGrid ItemsSource="{Binding Channels}" SelectedItem="{Binding SelectedChannel}"
+                              AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+                              GridLinesVisibility="Horizontal" FontFamily="Consolas" FontSize="11">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Type" Binding="{Binding SondeType}" Width="70" />
+                            <DataGridTextColumn Header="Frequency" Binding="{Binding FrequencyMhz, StringFormat=F4}" Width="85" />
+                            <DataGridTextColumn Header="Serial" Binding="{Binding SerialNumber}" Width="110" />
+                            <DataGridTextColumn Header="Frames" Binding="{Binding FrameCount}" Width="60" />
+                            <DataGridTextColumn Header="Rate" Binding="{Binding FrameRate}" Width="70" />
+                            <DataGridTextColumn Header="Alt (m)" Binding="{Binding Latest.AltitudeMeters, StringFormat=N0}" Width="70" />
+                            <DataGridTextColumn Header="Restarts" Binding="{Binding RestartCount}" Width="65" />
+                            <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </GroupBox>
+
+                <DataGrid Grid.Row="1" ItemsSource="{Binding Frames}" AutoGenerateColumns="False"
+                          IsReadOnly="True" GridLinesVisibility="Horizontal" HeadersVisibility="Column"
+                          FontFamily="Consolas" FontSize="11" EnableRowVirtualization="True">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Frame" Binding="{Binding FrameNumber}" Width="60" />
+                        <DataGridTextColumn Header="Time (UTC)" Binding="{Binding Timestamp, StringFormat=HH:mm:ss}" Width="75" />
+                        <DataGridTextColumn Header="Lat" Binding="{Binding Latitude, StringFormat=F5}" Width="75" />
+                        <DataGridTextColumn Header="Lon" Binding="{Binding Longitude, StringFormat=F5}" Width="75" />
+                        <DataGridTextColumn Header="Alt (m)" Binding="{Binding AltitudeMeters, StringFormat=N0}" Width="70" />
+                        <DataGridTextColumn Header="Climb" Binding="{Binding VerticalVelocity, StringFormat=F1}" Width="55" />
+                        <DataGridTextColumn Header="Speed" Binding="{Binding HorizontalVelocity, StringFormat=F1}" Width="55" />
+                        <DataGridTextColumn Header="Hdg" Binding="{Binding Heading, StringFormat=F0}" Width="45" />
+                        <DataGridTextColumn Header="Temp" Binding="{Binding TemperatureCelsius, StringFormat=F1}" Width="55" />
+                        <DataGridTextColumn Header="RH" Binding="{Binding RelativeHumidity, StringFormat=F0}" Width="45" />
+                        <DataGridTextColumn Header="Sats" Binding="{Binding SatelliteCount}" Width="40" />
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <GroupBox Grid.Row="2" Header="Decoder output" Margin="0,6,0,0">
+                    <ListBox ItemsSource="{Binding Diagnostics}" FontFamily="Consolas" FontSize="10"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+                </GroupBox>
+            </Grid>
+        </Grid>
+    </DockPanel>
+</UserControl>

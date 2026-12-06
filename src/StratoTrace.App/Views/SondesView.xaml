@@ -1,0 +1,78 @@
+<UserControl x:Class="StratoTrace.App.Views.SondesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:StratoTrace.App.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:SondesViewModel}">
+    <UserControl.Resources>
+        <Style TargetType="Label">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Padding" Value="0,0,4,0" />
+        </Style>
+    </UserControl.Resources>
+
+    <DockPanel Margin="8">
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+            <Label Content="Search" />
+            <TextBox Width="160" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=300}" />
+
+            <Label Content="Type" Margin="12,0,0,0" />
+            <ComboBox Width="120" ItemsSource="{Binding TypeFilters}" SelectedItem="{Binding SelectedTypeFilter}" />
+
+            <CheckBox Content="Last 24h only" VerticalAlignment="Center" Margin="12,0,0,0"
+                      IsChecked="{Binding RecentOnly}" />
+
+            <Button Content="Refresh" Margin="12,0,0,0" Padding="10,2" Command="{Binding RefreshCommand}" />
+            <Button Content="Tune to sonde" Margin="12,0,0,0" Padding="10,2"
+                    Command="{Binding TuneToSondeCommand}" />
+        </WrapPanel>
+
+        <TextBlock DockPanel.Dock="Bottom" Margin="0,6,0,0" Foreground="#808080"
+                   TextWrapping="Wrap" Text="{Binding Status}" />
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="260" />
+            </Grid.ColumnDefinitions>
+
+            <DataGrid Grid.Column="0" ItemsSource="{Binding Sondes}" SelectedItem="{Binding SelectedSonde}"
+                      AutoGenerateColumns="False" IsReadOnly="True" FontFamily="Consolas" FontSize="11"
+                      GridLinesVisibility="Horizontal" HeadersVisibility="Column">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Serial" Binding="{Binding SerialNumber}" Width="100" />
+                    <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="70" />
+                    <DataGridTextColumn Header="MHz" Binding="{Binding FrequencyMhz, StringFormat=F3}" Width="70" />
+                    <DataGridTextColumn Header="Last heard" Binding="{Binding LastHeard, StringFormat=g}" Width="120" />
+                    <DataGridTextColumn Header="Frames" Binding="{Binding FrameCount}" Width="55" />
+                    <DataGridTextColumn Header="Alt (m)" Binding="{Binding LastAltitudeMeters, StringFormat=N0}" Width="65" />
+                    <DataGridTextColumn Header="Max (m)" Binding="{Binding MaxAltitudeMeters, StringFormat=N0}" Width="65" />
+                    <DataGridTextColumn Header="Lat" Binding="{Binding LastLatitude, StringFormat=F4}" Width="70" />
+                    <DataGridTextColumn Header="Lon" Binding="{Binding LastLongitude, StringFormat=F4}" Width="70" />
+                    <DataGridTextColumn Header="Subtype" Binding="{Binding Subtype}" Width="80" />
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <DockPanel Grid.Column="1" Margin="8,0,0,0">
+                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                    <Label Content="Region" />
+                    <ComboBox Width="140" ItemsSource="{Binding Regions}" SelectedItem="{Binding SelectedRegion}" />
+                </WrapPanel>
+
+                <Button DockPanel.Dock="Bottom" Content="Tune to channel" Margin="0,4,0,0" Padding="10,3"
+                        Command="{Binding TuneToPlanEntryCommand}" />
+
+                <DataGrid ItemsSource="{Binding FrequencyPlan}" SelectedItem="{Binding SelectedPlanEntry}"
+                          AutoGenerateColumns="False" IsReadOnly="True" FontFamily="Consolas" FontSize="11"
+                          GridLinesVisibility="Horizontal" HeadersVisibility="Column">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="MHz" Binding="{Binding FrequencyMhz, StringFormat=F3}" Width="70" />
+                        <DataGridTextColumn Header="Expected" Binding="{Binding ExpectedType}" Width="*" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>

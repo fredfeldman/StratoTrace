@@ -1,0 +1,155 @@
+<UserControl x:Class="StratoTrace.App.Views.RadioView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:sp="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+             xmlns:vm="clr-namespace:StratoTrace.App.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:RadioViewModel}">
+    <UserControl.Resources>
+        <Style TargetType="Label">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Padding" Value="0,0,4,0" />
+        </Style>
+    </UserControl.Resources>
+
+    <DockPanel Margin="8">
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+            <Label Content="Device" />
+            <ComboBox Width="300"
+                      ItemsSource="{Binding Devices}"
+                      SelectedItem="{Binding SelectedDevice}"
+                      DisplayMemberPath="Label"
+                      IsEnabled="{Binding IsStreaming, Converter={StaticResource InverseBoolean}}" />
+            <Button Content="Refresh" Margin="6,0,0,0" Padding="10,2"
+                    Command="{Binding RefreshDevicesCommand}" />
+            <Button Content="Start" Margin="12,0,0,0" Padding="14,2"
+                    Command="{Binding StartCommand}" />
+            <Button Content="Stop" Margin="6,0,0,0" Padding="14,2"
+                    Command="{Binding StopCommand}" />
+            <Button Content="Replay capture..." Margin="18,0,0,0" Padding="10,2"
+                    Command="{Binding ReplayCaptureCommand}"
+                    ToolTip="Run the app from a recorded .wav or .cf32 capture instead of hardware" />
+                <Button Content="Open IQ Wave..." Margin="6,0,0,0" Padding="10,2"
+                    Command="{Binding OpenIqWaveCommand}"
+                    ToolTip="Open a stereo IQ Wave file as the radio input" />
+        </WrapPanel>
+
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+            <Label Content="Frequency (MHz)" />
+            <TextBox Width="100" Text="{Binding FrequencyMhz, UpdateSourceTrigger=LostFocus, StringFormat=F4}" />
+
+            <Label Content="Sample rate" Margin="12,0,0,0" />
+            <ComboBox Width="120"
+                      ItemsSource="{Binding SampleRateOptions}"
+                      SelectedItem="{Binding SampleRate}"
+                      IsEnabled="{Binding IsStreaming, Converter={StaticResource InverseBoolean}}" />
+
+            <Label Content="Antenna" Margin="12,0,0,0" />
+            <ComboBox Width="120" ItemsSource="{Binding Antennas}" SelectedItem="{Binding SelectedAntenna}" />
+
+            <Label Content="PPM" Margin="12,0,0,0" />
+            <TextBox Width="60" Text="{Binding FrequencyCorrectionPpm, UpdateSourceTrigger=LostFocus}" />
+        </WrapPanel>
+
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+            <CheckBox Content="AGC" VerticalAlignment="Center" IsChecked="{Binding AutomaticGain}" />
+            <Label Content="Gain (dB)" Margin="12,0,0,0" />
+            <Slider Width="220" Minimum="0" Maximum="60" VerticalAlignment="Center"
+                    Value="{Binding Gain}"
+                    IsEnabled="{Binding AutomaticGain, Converter={StaticResource InverseBoolean}}" />
+            <TextBlock Width="40" VerticalAlignment="Center" Margin="6,0,0,0"
+                       Text="{Binding Gain, StringFormat=F0}" />
+            <CheckBox Content="Bias-T" VerticalAlignment="Center" Margin="12,0,0,0" IsChecked="{Binding BiasTee}" />
+        </WrapPanel>
+
+        <!-- IQ capture -->
+        <Border DockPanel.Dock="Top" Margin="0,0,0,6" Padding="6" BorderThickness="1" BorderBrush="#40808080">
+            <WrapPanel>
+                <Button Content="● Record IQ" Padding="12,2" Foreground="#B00020"
+                        Command="{Binding StartRecordingCommand}" />
+                <Button Content="■ Stop" Margin="6,0,0,0" Padding="12,2"
+                        Command="{Binding StopRecordingCommand}" />
+                <TextBlock VerticalAlignment="Center" Margin="12,0,0,0" MinWidth="220"
+                           Text="{Binding RecordingStatus}" />
+
+                <Label Content="Note" Margin="12,0,0,0" />
+                <TextBox Width="180" VerticalAlignment="Center"
+                         Text="{Binding CaptureNote, UpdateSourceTrigger=PropertyChanged}"
+                         ToolTip="Saved alongside the capture for later reference" />
+
+                <Button Content="Open folder" Margin="12,0,0,0" Padding="10,2"
+                        Command="{Binding OpenCaptureFolderCommand}" />
+            </WrapPanel>
+        </Border>
+
+        <TextBlock DockPanel.Dock="Bottom" Margin="0,6,0,0" Foreground="#808080"
+                   TextWrapping="Wrap" Text="{Binding Status}" />
+        <TextBlock DockPanel.Dock="Bottom" Margin="0,4,0,0" Foreground="#606060"
+                   TextWrapping="Wrap" Text="{Binding HardwareDescription}" />
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Grid Grid.Column="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="2*" />
+                    <RowDefinition Height="3*" />
+                </Grid.RowDefinitions>
+                <sp:WpfPlot x:Name="SpectrumPlot" Grid.Row="0" />
+                <sp:WpfPlot x:Name="WaterfallPlot" Grid.Row="1" Margin="0,4,0,0" />
+            </Grid>
+
+            <DockPanel Grid.Column="1" Width="230" Margin="8,0,0,0">
+                <Button DockPanel.Dock="Top" Content="Find sondes in window" Padding="8,4"
+                        Command="{Binding ScanCommand}"
+                        ToolTip="Averages the spectrum and looks for 2-FSK sonde signatures" />
+
+                <WrapPanel DockPanel.Dock="Top" Margin="0,6,0,0">
+                    <TextBox Width="52" Text="{Binding BandStartMhz, StringFormat=F1}" />
+                    <TextBlock Text=" - " VerticalAlignment="Center" />
+                    <TextBox Width="52" Text="{Binding BandEndMhz, StringFormat=F1}" />
+                    <TextBlock Text=" MHz" VerticalAlignment="Center" />
+                </WrapPanel>
+
+                <Button DockPanel.Dock="Top" Content="Sweep band" Padding="8,4" Margin="0,4,0,0"
+                        Command="{Binding ScanBandCommand}"
+                        ToolTip="Retunes across the band. Stop decoding first: reception is interrupted." />
+                <Button DockPanel.Dock="Top" Content="Cancel sweep" Padding="8,2" Margin="0,4,0,0"
+                        Command="{Binding CancelScanCommand}" />
+                <ProgressBar DockPanel.Dock="Top" Height="6" Margin="0,4,0,0"
+                             Minimum="0" Maximum="100" Value="{Binding ScanProgress}" />
+
+                <TextBlock DockPanel.Dock="Top" Margin="0,6,0,4" Foreground="#808080" FontSize="11"
+                           Text="Candidates (FSK pairs first)" />
+                <Button DockPanel.Dock="Top" Content="Decode all candidates" Padding="8,2" Margin="0,0,0,4"
+                        Command="{Binding DecodeAllCandidatesCommand}"
+                        ToolTip="Starts a decoder for every candidate inside the tuned window." />
+                <ListBox ItemsSource="{Binding Candidates}" FontFamily="Consolas" FontSize="11">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,2">
+                                <TextBlock Text="{Binding}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                    <Button Content="Decode" Padding="6,1"
+                                            Command="{Binding DataContext.DecodeCandidateCommand,
+                                                      RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                            CommandParameter="{Binding}"
+                                            ToolTip="Decodes without retuning, so other channels keep running." />
+                                    <Button Content="Tune here" Padding="6,1" Margin="4,0,0,0"
+                                            Command="{Binding DataContext.TuneToCandidateCommand,
+                                                      RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                            CommandParameter="{Binding}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>

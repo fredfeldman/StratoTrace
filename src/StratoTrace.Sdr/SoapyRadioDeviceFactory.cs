@@ -1,0 +1,80 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using StratoTrace.Sdr.Interop;
+
+namespace StratoTrace.Sdr;
+
+public sealed class SoapyRadioDeviceFactory : IRadioDeviceFactory
+{
+    private static readonly string[] PreferredDrivers =
+        ["bladerf", "sdrplay", "hackrf", "airspy", "airspyhf", "rtlsdr"];
+
+    private readonly ILogger<SoapyRadioDeviceFactory> _logger;
+
+    public SoapyRadioDeviceFactory(ILogger<SoapyRadioDeviceFactory>? logger = null) =>
+        _logger = logger ?? NullLogger<SoapyRadioDeviceFactory>.Instance;
+
+    public string Name => "SoapySDR";
+
+    public bool IsAvailable => SoapyRuntime.IsAvailable;
+
+    public IReadOnlyList<RadioDeviceInfo> Enumerate()
+    {
+        if (!IsAvailable)
+        {
+            _logger.LogWarning("SoapySDR unavailable: {Reason}", SoapyRuntime.FailureReason);
+            return [];
+        }
+
+        var results = SoapyMarshal.ReadKwargsList(
+            SoapyNative.Enumerate(IntPtr.Zero, out var count), count);
+
+        var devices = results
+            .Select(ToDeviceInfo)
+            .OrderBy(device => Array.IndexOf(PreferredDrivers, device.Driver) is var index && index >= 0
+                ? index
+                : PreferredDrivers.Length)
+            .ThenBy(device => device.Label, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        _logger.LogInformation(
+            "SoapySDR {Version} found {Count} device(s) via {ModulePath}",
+            SoapyRuntime.ApiVersion, devices.Length, SoapyRuntime.ModulePath);
+
+        return devices;
+    }
+
+    public IRadioDevice Open(RadioDeviceInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        SoapyRuntime.EnsureAvailable();
+
+        var handle = SoapyNative.MakeStrArgs(info.DeviceString);
+        if (handle == IntPtr.Zero)
+        {
+            throw new SoapyException($"Failed to open '{info.Label}': {SoapyMarshal.LastError()}");
+        }
+
+        return new SoapyRadioDevice(handle, info, _logger);
+    }
+
+    private static RadioDeviceInfo ToDeviceInfo(Dictionary<string, string> args)
+    {
+        args.TryGetValue("driver", out var driver);
+        args.TryGetValue("label", out var label);
+        args.TryGetValue("serial", out var serial);
+
+        driver ??= "unknown";
+
+        return new RadioDeviceInfo
+        {
+            Driver = driver,
+            Label = string.IsNullOrWhiteSpace(label)
+                ? string.IsNullOrWhiteSpace(serial) ? driver : $"{driver} ({serial})"
+                : label,
+            Serial = serial,
+            DeviceString = SoapyMarshal.ToDeviceString(args),
+            Arguments = args,
+        };
+    }
+}
