@@ -2,6 +2,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using StratoTrace.Core;
 using StratoTrace.Sdr;
+using StratoTrace.Sdr.Simulation;
 
 namespace StratoTrace.App.Services;
 
@@ -17,7 +18,8 @@ public sealed class RadioSession : IAsyncDisposable
     private readonly ILogger<RadioSession> _logger;
 
     private CancellationTokenSource? _cts;
-    private IqReplayRadioDevice? _replayDevice;
+    // A replayed capture or the simulator: a source that is not a live radio.
+    private IRadioDevice? _replayDevice;
     private int _disposed;
 
     public RadioSession(
@@ -36,7 +38,10 @@ public sealed class RadioSession : IAsyncDisposable
 
     public bool IsStreaming => Device is not null && _distributor.IsRunning;
 
-    /// <summary>True while a recording is being replayed rather than a radio received.</summary>
+    /// <summary>
+    /// True while a recording is replayed or the simulator runs, rather than a radio receiving:
+    /// what is decoded then is shown but never saved or uploaded.
+    /// </summary>
     public bool IsReplaying => _replayDevice is not null && ReferenceEquals(Device, _replayDevice);
 
     public double CenterFrequency => Device?.CenterFrequency ?? 0;
@@ -121,6 +126,35 @@ public sealed class RadioSession : IAsyncDisposable
             "Replaying {Path} at {Frequency:N0} Hz / {Rate:N0} S/s",
             capturePath, device.CenterFrequency, device.SampleRate);
 
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return device;
+    }
+
+    /// <summary>Runs the session from simulated sondes, one of each type given, in noise.</summary>
+    public async Task<SimulatedRadioDevice> StartSimulationAsync(
+        IReadOnlyList<SondeSignalProfile> profiles, double centerHz, double sampleRate)
+    {
+        ArgumentNullException.ThrowIfNull(profiles);
+        ObjectDisposedException.ThrowIf(_disposed != 0, this);
+
+        await StopAsync().ConfigureAwait(false);
+
+        var device = new SimulatedRadioDevice(profiles, centerHz, sampleRate, _logger);
+        try
+        {
+            _cts = new CancellationTokenSource();
+            await device.StartAsync(_cts.Token).ConfigureAwait(false);
+            _distributor.Start(device.Samples, _cts.Token);
+        }
+        catch
+        {
+            await AbortStartAsync().ConfigureAwait(false);
+            await device.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        _replayDevice = device;
+        Device = device;
         StateChanged?.Invoke(this, EventArgs.Empty);
         return device;
     }

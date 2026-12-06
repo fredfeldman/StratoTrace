@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.IO;
 using System.Threading.Channels;
 using System.Windows.Threading;
@@ -9,6 +9,7 @@ using StratoTrace.App.Services;
 using StratoTrace.Core;
 using StratoTrace.Dsp;
 using StratoTrace.Sdr;
+using StratoTrace.Sdr.Simulation;
 
 namespace StratoTrace.App.ViewModels;
 
@@ -56,6 +57,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         _bandScan = bandScan;
         _decoders = decoders;
         _logger = logger;
+        _selectedSimulation = SimulationChoices[0];
 
         // A sonde is only a few kHz wide, so centring the radio on it is valid, except on radios
         // with a DC spike at the centre: there, park the sonde off to one side.
@@ -322,6 +324,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         await _session.StopAsync();
 
         IsStreaming = false;
+        SignalMarkers = [];
         Status = "Stopped";
     }
 
@@ -591,6 +594,59 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             FileName = CaptureDirectory,
             UseShellExecute = true,
         });
+    }
+
+    /// <summary>"All types" first, then each type the simulator can show on its own.</summary>
+    public IReadOnlyList<SimulationChoice> SimulationChoices { get; } =
+    [
+        new("All types", SondeSignalProfile.All, "One sonde of every type, side by side across the window"),
+        .. SondeSignalProfile.All.Select(profile => new SimulationChoice(profile.Name, [profile], profile.Description)),
+    ];
+
+    [ObservableProperty]
+    private SimulationChoice? _selectedSimulation;
+
+    /// <summary>Named signals to label on the spectrum: the simulated sondes, while simulating.</summary>
+    [ObservableProperty]
+    private IReadOnlyList<SignalMarker> _signalMarkers = [];
+
+    /// <summary>
+    /// Runs the session from simulated sondes in receiver noise, to show what each type's signal
+    /// looks like on the spectrum and waterfall. Nothing decoded from it is saved or uploaded.
+    /// </summary>
+    [RelayCommand]
+    private async Task SimulateAsync()
+    {
+        var choice = SelectedSimulation ?? SimulationChoices[0];
+        try
+        {
+            await StopAsync();
+
+            // Keep to a rate a real receiver would use; very high rates cost CPU to synthesise.
+            var rate = SampleRate is >= 250_000 and <= 2_500_000 ? SampleRate : 1_000_000;
+
+            _spectrumFeed = _session.Subscribe();
+            var simulator = await _session.StartSimulationAsync(choice.Profiles, FrequencyMhz * 1e6, rate);
+            _device = simulator;
+
+            SampleRate = simulator.SampleRate;
+            HardwareDescription =
+                $"Simulator  |  {simulator.SampleRate / 1e3:N0} kS/s  |  " +
+                string.Join(", ", simulator.Transmitters.Select(t => $"{t.Profile.Name} {t.FrequencyHz / 1e6:F2}"));
+
+            SignalMarkers = [.. simulator.Transmitters.Select(t => new SignalMarker(t.FrequencyHz, t.Profile.Name))];
+            StartPump(_spectrumFeed);
+            IsStreaming = true;
+            Status = choice.Profiles.Count == 1
+                ? $"Simulating {choice.Name} at {simulator.Transmitters[0].FrequencyHz / 1e6:F3} MHz: {choice.Description}"
+                : $"Simulating {choice.Profiles.Count} sonde types; hover over a signal for its frequency";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to start the simulator");
+            await StopAsync();
+            Status = $"Simulator failed: {ex.Message}";
+        }
     }
 
     /// <summary>Runs the session from a recorded capture, so the whole app works with no hardware.</summary>
@@ -975,4 +1031,13 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
         await StopAsync();
     }
+}
+
+/// <summary>A signal to name on the spectrum, at its frequency in Hz.</summary>
+public sealed record SignalMarker(double FrequencyHz, string Label);
+
+/// <summary>One entry in the simulator's list: a single sonde type, or all of them.</summary>
+public sealed record SimulationChoice(string Name, IReadOnlyList<SondeSignalProfile> Profiles, string Description)
+{
+    public override string ToString() => Name;
 }

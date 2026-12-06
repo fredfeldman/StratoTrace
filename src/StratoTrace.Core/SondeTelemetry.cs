@@ -78,6 +78,12 @@ public sealed record SondeTelemetry
     /// <summary>Auxiliary payload data (ozone sonde, XDATA).</summary>
     public string? AuxiliaryData { get; init; }
 
+    /// <summary>
+    /// Decoded from a recording being replayed rather than heard live. Such frames are shown
+    /// but never saved to the flight history or the sonde catalogue, nor uploaded.
+    /// </summary>
+    public bool IsReplayed { get; init; }
+
     /// <summary>When this frame was received, as opposed to the sonde's own GPS time.</summary>
     public DateTimeOffset ReceivedAt { get; init; } = DateTimeOffset.UtcNow;
 

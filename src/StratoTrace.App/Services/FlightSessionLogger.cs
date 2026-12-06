@@ -37,7 +37,8 @@ public sealed class FlightSessionLogger : IDisposable
 
     private void OnTrackUpdated(object? sender, TrackUpdatedEventArgs e)
     {
-        if (Volatile.Read(ref _disposed) != 0)
+        // Replayed recordings are already saved as IQ; they are not new flights.
+        if (Volatile.Read(ref _disposed) != 0 || e.Telemetry.IsReplayed)
         {
             return;
         }

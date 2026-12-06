@@ -52,6 +52,9 @@ public sealed class FlightTrack
 
     public SondeTelemetry? Latest { get; private set; }
 
+    /// <summary>Only heard from a replayed recording so far; one live frame clears it.</summary>
+    public bool IsReplay { get; private set; }
+
     public FlightPhase Phase { get; private set; } = FlightPhase.Unknown;
 
     public double MaxAltitudeMeters { get; private set; }
@@ -99,6 +102,11 @@ public sealed class FlightTrack
             if (_points.Count == 0)
             {
                 FirstSeen = telemetry.ReceivedAt;
+                IsReplay = telemetry.IsReplayed;
+            }
+            else if (!telemetry.IsReplayed)
+            {
+                IsReplay = false;
             }
 
             _points.Add(new TrackPoint(

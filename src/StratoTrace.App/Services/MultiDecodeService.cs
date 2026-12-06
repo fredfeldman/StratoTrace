@@ -268,14 +268,17 @@ public sealed class MultiDecodeService : IAsyncDisposable
     private async Task OnTelemetryAsync(
         SondeTelemetry frame, DecodeChannel channel, CancellationToken cancellationToken)
     {
-        _tracks.Publish(frame);
-
-        // Only live reception goes to SondeHub: a replayed recording is old data, and uploading it
-        // would put a past flight back on the live map.
-        if (!_session.IsReplaying)
+        // A replayed recording is decoded and shown like live reception, but it is old data: it is
+        // kept out of the flight history and the catalogue, and uploading it to SondeHub would put
+        // a past flight back on the live map.
+        if (_session.IsReplaying)
         {
-            _sondeHub.Enqueue(frame, channel.FrequencyMhz);
+            _tracks.Publish(frame with { IsReplayed = true });
+            return;
         }
+
+        _tracks.Publish(frame);
+        _sondeHub.Enqueue(frame, channel.FrequencyMhz);
 
         // Prefer the frequency the sonde reports it transmits on; the tuned channel can be a few
         // kHz off, and the catalogue is used to find this sonde again.

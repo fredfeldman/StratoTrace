@@ -179,6 +179,20 @@ public sealed class SondeHubUploaderTests : IDisposable
     }
 
     [Fact]
+    public async Task ReplayedFrames_AreNeverUploaded()
+    {
+        var handler = new FakeHandler();
+        await using var uploader = Create(handler);
+        uploader.Configure(true, shareStation: true, Station);
+
+        uploader.Enqueue(Frame(1) with { IsReplayed = true }, null);
+        await uploader.FlushAsync();
+
+        Assert.DoesNotContain(handler.Requests, r => r.Uri == SondeHubUploader.TelemetryEndpoint);
+        Assert.Equal(0, uploader.FramesUploaded);
+    }
+
+    [Fact]
     public async Task NotSharingTheStation_RegistersTheCallsignWithoutAPosition()
     {
         var handler = new FakeHandler();

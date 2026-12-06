@@ -13,6 +13,7 @@ StratoTrace drives an SDR through SoapySDR and scans the 400–406 MHz band for 
 - **Map:** a live track and a landing prediction, plus Follow mode, which switches to whichever flight is newest. The trace marks each position where a frame was received, so gaps in reception show. Flights are reloaded from their logs when the app restarts. You can pick any flight, or show every flight at once, each in its own colour.
 - **Sonde catalogue:** a SQLite database of every sonde heard, with known frequencies imported from SondeHub launch sites.
 - **Rotator:** antenna rotator control over Hamlib `rotctld` or Easycomm.
+- **Simulator:** shows what each sonde type's signal looks like on the spectrum and waterfall, one type alone or all ten side by side, with no radio attached. On the Radio tab, pick a type and click **Simulate**. Each signal uses its type's real symbol rate, line coding and sync header; deviations are typical values. Like replays, simulated sondes are never saved or uploaded.
 - **Export:** flights to CSV, KML or GPX.
 - **SondeHub upload:** live frames go to [SondeHub](https://tracker.sondehub.org) in gzipped batches every 15 s, and your station can appear on its map. You turn it on in Settings with your callsign. Replayed recordings, encrypted sondes and frames without a fix are never sent. SondeHub blocks new software until it has checked sample data, so uploads start in test mode: SondeHub checks the data but doesn't store it. Each batch is also saved to `%LOCALAPPDATA%\StratoTrace\sondehub` so you can send it in for approval.
 
@@ -58,6 +59,16 @@ dotnet run --project src/StratoTrace.App
 
 On the Radio tab, click **Replay capture...** and choose `radiosonde.2022-02-15T13_23_20_419.wav`. This is a real RS41 recording at 405.81 MHz. Then click **Find sondes** and **Decode**, and the sonde appears on the Decode and Map tabs.
 
+## Building the installer
+
+```powershell
+.\installer\build-installer.ps1
+```
+
+This writes `artifacts\installer\StratoTrace-<version>-Setup.exe`. It needs Inno Setup 6 (`winget install JRSoftware.InnoSetup`) and the decoders built in step 1. The app is published self-contained, so the target PC needs no .NET runtime, but it does need PothosSDR (or another SoapySDR install) to open a radio. The version comes from `<Version>` in `Directory.Build.props`.
+
+Because the installer ships the GPL-3.0 decoders, it also installs their licence and a zip of their complete source (the patched sources they were compiled from, the patch and the build script) in the `licenses` folder.
+
 ## Tests
 
 ```powershell
@@ -80,6 +91,7 @@ src/
   StratoTrace.Export     CSV / KML / GPX writers
   StratoTrace.Rotator    rotctld and Easycomm clients
 tests/                   xUnit tests, plus a stub decoder used by the process-host tests
+installer/               Inno Setup script and build-installer.ps1
 native/                  decoder build script and stream-read patch (binaries are git-ignored)
 ```
 
@@ -95,5 +107,9 @@ native/                  decoder build script and stream-read patch (binaries ar
 Earlier versions were called RadioSonde. On first start, StratoTrace moves the old `RadioSonde` folders to these locations.
 
 ## Licensing
+
+Copyright (C) 2026 Fredric Feldman.
+
+StratoTrace is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
 
 The rs1729 decoders are GPL-3.0. StratoTrace keeps them at arm's length: they run as separate processes and exchange only IQ samples and JSON over stdio, and none of their code is linked into the app. `native/patches/rs-stream-read.c.inc` changes GPL code, so it is GPL-3.0 itself. [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) sets out the rules that keep this boundary in place, and what you must do if you distribute the decoder binaries.

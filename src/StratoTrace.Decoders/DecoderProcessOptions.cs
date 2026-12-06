@@ -27,6 +27,15 @@ public sealed record DecoderProcessOptions
     /// <summary>IQ low-pass inside the decoder, recommended for wideband input.</summary>
     public bool LowPassIq { get; init; } = true;
 
+    /// <summary>
+    /// Track the sonde's carrier offset ("--dc"): the decoder acquires with a wider filter, then
+    /// follows the carrier as it drifts, so a slightly off-centre or drifting sonde keeps all of
+    /// its signal inside the channel filter. Off by default: the channel extractor already
+    /// centres the sonde, and on a centred channel the wider acquisition filter only lets in noise.
+    /// On the 2022 RS41 reference capture with added noise it cut decoded frames by 80-90%.
+    /// </summary>
+    public bool FrequencyTracking { get; init; }
+
     /// <summary>Transmit frequency in Hz, echoed back in the JSON as kHz when supplied.</summary>
     public int? FrequencyHz { get; init; }
 
@@ -58,6 +67,14 @@ public sealed record DecoderProcessOptions
 
         arguments.Add("--json");
 
+        // RS41 only: "--ecc3" adds soft-decision repair. When Reed-Solomon fails, it retries with
+        // the least reliable bytes marked as erasures and with uncertain bits flipped, recovering
+        // frames from noise that level 2 rejects. It must follow "--json", which sets level 2.
+        if (ErrorCorrection && SondeType is SondeType.Rs41)
+        {
+            arguments.Add("--ecc3");
+        }
+
         if (Ptu)
         {
             arguments.Add("--ptu");
@@ -69,6 +86,11 @@ public sealed record DecoderProcessOptions
         if (LowPassIq)
         {
             arguments.Add("--lpIQ");
+        }
+
+        if (FrequencyTracking)
+        {
+            arguments.Add("--dc");
         }
 
         if (FrequencyHz is > 0)

@@ -119,7 +119,8 @@ public sealed class SondeHubUploader : IAsyncDisposable
             station = _enabled ? _station : null;
         }
 
-        if (station is null)
+        // A replayed recording is past data; it must never reach the live map.
+        if (station is null || frame.IsReplayed)
         {
             return;
         }

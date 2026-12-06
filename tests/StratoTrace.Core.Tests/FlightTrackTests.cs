@@ -216,6 +216,21 @@ public class FlightTrackTests
         Assert.Equal(first.ReceivedAt, track.FirstSeen);
         Assert.Equal(last.ReceivedAt, track.LastSeen);
     }
+
+    [Fact]
+    public void AReplayedFlight_IsMarked_UntilALiveFrameArrives()
+    {
+        var track = Track();
+
+        track.Add(Frame(1000, 5, 1) with { IsReplayed = true });
+        Assert.True(track.IsReplay);
+
+        track.Add(Frame(1005, 5, 2) with { IsReplayed = true });
+        Assert.True(track.IsReplay);
+
+        track.Add(Frame(1010, 5, 3));
+        Assert.False(track.IsReplay);
+    }
 }
 
 public class SondeTelemetryTests

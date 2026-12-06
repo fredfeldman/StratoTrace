@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -57,6 +57,8 @@ public sealed class SoapyRadioDevice : IRadioDevice
     }
 
     public RadioDeviceInfo Info { get; }
+
+    private readonly DcBlocker _dcBlocker = new();
 
     public RadioDeviceCapabilities Capabilities { get; }
 
@@ -231,6 +233,7 @@ public sealed class SoapyRadioDevice : IRadioDevice
         }
 
         _sampleIndex = 0;
+        _dcBlocker.Reset();
         _streamCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
         // Capture the token first: a concurrent StopAsync nulls _streamCts.
@@ -355,6 +358,12 @@ public sealed class SoapyRadioDevice : IRadioDevice
                 var block = IqBlock.Rent(read, _sampleIndex, SampleRate, CenterFrequency);
                 scratch.AsSpan(0, read).CopyTo(block.WritableSpan);
                 _sampleIndex += read;
+
+                // No DC correction in the hardware or driver (HackRF): remove the centre carrier here.
+                if (!Capabilities.SupportsDcOffsetCorrection)
+                {
+                    _dcBlocker.Process(block.WritableSpan, block.SampleRate);
+                }
 
                 if (!_samples.Writer.TryWrite(block))
                 {

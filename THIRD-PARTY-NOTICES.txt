@@ -4,6 +4,11 @@ StratoTrace - Third-Party Components and Licensing Boundaries
 This file records which third-party components StratoTrace uses and, critically, HOW it uses
 them. The "how" is what determines whether their licences reach the StratoTrace application.
 
+StratoTrace itself is Copyright (C) 2026 Fredric Feldman and licensed under the GNU General
+Public License, version 3 or (at your option) any later version; see LICENSE. The boundary
+rules below are kept anyway: they keep the decoders replaceable and their licence obligations
+clear, and they still matter to anyone who reuses StratoTrace code under other terms.
+
 Nothing here is legal advice. If StratoTrace is distributed commercially, have counsel confirm
 the arrangement below.
 

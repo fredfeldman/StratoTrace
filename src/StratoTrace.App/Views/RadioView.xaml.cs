@@ -1,5 +1,7 @@
+﻿using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using StratoTrace.App.ViewModels;
 using ScottPlot;
 using ScottPlot.Plottables;
@@ -11,6 +13,10 @@ public partial class RadioView : UserControl
     private RadioViewModel? _viewModel;
     private Signal? _spectrumSignal;
     private Heatmap? _waterfallHeatmap;
+    private VerticalLine? _spectrumCursor;
+    private VerticalLine? _waterfallCursor;
+    private readonly List<Text> _markerLabels = [];
+    private IReadOnlyList<SignalMarker>? _labelledMarkers;
 
     public RadioView()
     {
@@ -18,6 +24,11 @@ public partial class RadioView : UserControl
 
         // Tick spacing depends on the plot width.
         SpectrumPlot.SizeChanged += (_, _) => _labelledCenterHz = double.NaN;
+
+        SpectrumPlot.MouseMove += (_, e) => ShowCursor(SpectrumPlot, e, withLevel: true);
+        WaterfallPlot.MouseMove += (_, e) => ShowCursor(WaterfallPlot, e, withLevel: false);
+        SpectrumPlot.MouseLeave += (_, _) => HideCursor();
+        WaterfallPlot.MouseLeave += (_, _) => HideCursor();
         DataContextChanged += OnDataContextChanged;
         Unloaded += OnUnloaded;
         Loaded += OnLoaded;
@@ -85,6 +96,7 @@ public partial class RadioView : UserControl
         SpectrumPlot.Plot.HideGrid();
         SpectrumPlot.Plot.Layout.Fixed(new PixelPadding(left: PlotLeftPadding, right: PlotRightPadding, bottom: 44, top: 8));
         _labelledCenterHz = double.NaN;
+        _spectrumCursor = AddCursorLine(SpectrumPlot.Plot);
         SpectrumPlot.Refresh();
 
         WaterfallPlot.Plot.Clear();
@@ -96,6 +108,77 @@ public partial class RadioView : UserControl
         WaterfallPlot.Plot.Axes.SetLimits(left, right, 0, rows);
         WaterfallPlot.Plot.HideGrid();
         WaterfallPlot.Plot.Layout.Fixed(new PixelPadding(left: PlotLeftPadding, right: PlotRightPadding, bottom: 0, top: 0));
+        _waterfallCursor = AddCursorLine(WaterfallPlot.Plot);
+        WaterfallPlot.Refresh();
+    }
+
+    private static VerticalLine AddCursorLine(Plot plot)
+    {
+        var line = plot.Add.VerticalLine(0);
+        line.Color = Colors.White.WithAlpha(0.7);
+        line.LineWidth = 1;
+        line.LinePattern = LinePattern.Dashed;
+        line.IsVisible = false;
+        return line;
+    }
+
+    /// <summary>
+    /// Shows the frequency under the mouse, with a matching line on both plots. Both plots share
+    /// the same bin axis, so the line lands on the same signal in the spectrum and the waterfall.
+    /// </summary>
+    private void ShowCursor(ScottPlot.WPF.WpfPlot plot, MouseEventArgs e, bool withLevel)
+    {
+        if (_viewModel is null || _spectrumCursor is null || _waterfallCursor is null)
+        {
+            return;
+        }
+
+        var rate = _viewModel.SpectrumSampleRate;
+        var bins = _viewModel.SpectrumDb.Length;
+        var bin = plot.Plot.GetCoordinates(plot.GetPlotPixelPosition(e)).X;
+        if (rate <= 0 || bin < -0.5 || bin > bins - 0.5)
+        {
+            HideCursor();
+            return;
+        }
+
+        var hz = _viewModel.SpectrumCenterHz + ((bin - (bins / 2.0)) * rate / bins);
+        var text = $"{(hz / 1e6).ToString("F4", CultureInfo.CurrentCulture)} MHz";
+        if (withLevel)
+        {
+            var level = _viewModel.SpectrumDb[Math.Clamp((int)Math.Round(bin), 0, bins - 1)];
+            text += $"  {level.ToString("F0", CultureInfo.CurrentCulture)} dBFS";
+        }
+
+        CursorReadoutText.Text = text;
+
+        // Beside the mouse, flipped to the left near the right-hand edge so it stays on screen.
+        var at = e.GetPosition(PlotArea);
+        CursorReadout.Visibility = Visibility.Visible;
+        CursorReadout.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var width = CursorReadout.DesiredSize.Width;
+        Canvas.SetLeft(CursorReadout, at.X + 14 + width > PlotArea.ActualWidth ? at.X - 14 - width : at.X + 14);
+        Canvas.SetTop(CursorReadout, Math.Max(0, at.Y - 26));
+
+        _spectrumCursor.X = bin;
+        _waterfallCursor.X = bin;
+        _spectrumCursor.IsVisible = true;
+        _waterfallCursor.IsVisible = true;
+        SpectrumPlot.Refresh();
+        WaterfallPlot.Refresh();
+    }
+
+    private void HideCursor()
+    {
+        CursorReadout.Visibility = Visibility.Collapsed;
+        if (_spectrumCursor is null || _waterfallCursor is null || !_spectrumCursor.IsVisible)
+        {
+            return;
+        }
+
+        _spectrumCursor.IsVisible = false;
+        _waterfallCursor.IsVisible = false;
+        SpectrumPlot.Refresh();
         WaterfallPlot.Refresh();
     }
 
@@ -115,10 +198,13 @@ public partial class RadioView : UserControl
 
         var center = _viewModel.SpectrumCenterHz;
         var rate = _viewModel.SpectrumSampleRate;
-        if (rate <= 0 || (center == _labelledCenterHz && rate == _labelledSampleRate))
+        if (rate <= 0 || (center == _labelledCenterHz && rate == _labelledSampleRate
+                && ReferenceEquals(_labelledMarkers, _viewModel.SignalMarkers)))
         {
             return;
         }
+
+        DrawSignalMarkers(center, rate);
 
         _labelledCenterHz = center;
         _labelledSampleRate = rate;
@@ -141,6 +227,36 @@ public partial class RadioView : UserControl
 
         SpectrumPlot.Plot.Axes.Bottom.TickGenerator = ticks;
         SpectrumPlot.Plot.XLabel("MHz");
+    }
+
+    /// <summary>Names each known signal (the simulated sondes) above its peak on the spectrum.</summary>
+    private void DrawSignalMarkers(double center, double rate)
+    {
+        foreach (var label in _markerLabels)
+        {
+            SpectrumPlot.Plot.Remove(label);
+        }
+
+        _markerLabels.Clear();
+        _labelledMarkers = _viewModel!.SignalMarkers;
+
+        var bins = _viewModel.SpectrumDb.Length;
+        foreach (var marker in _labelledMarkers)
+        {
+            var bin = ((marker.FrequencyHz - center) * bins / rate) + (bins / 2.0);
+            if (bin < 0 || bin > bins - 1)
+            {
+                continue;
+            }
+
+            var label = SpectrumPlot.Plot.Add.Text(marker.Label, bin, -8);
+            label.LabelFontSize = 11;
+            label.LabelBold = true;
+            label.LabelFontColor = Colors.Black;
+            label.LabelBackgroundColor = Colors.White.WithAlpha(0.8);
+            label.LabelAlignment = Alignment.UpperCenter;
+            _markerLabels.Add(label);
+        }
     }
 
     private void OnSpectrumUpdated(object? sender, EventArgs e)

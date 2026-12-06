@@ -18,7 +18,7 @@ public class DecoderProcessOptionsTests
         var arguments = options.BuildArguments();
 
         // Trailing "- <rate> 32" is what selects raw interleaved float32 IQ on stdin.
-        Assert.Equal(["--ecc2", "--json", "--ptu", "--IQ", "0.0", "--lpIQ", "-", "48000", "32"], arguments);
+        Assert.Equal(["--ecc2", "--json", "--ecc3", "--ptu", "--IQ", "0.0", "--lpIQ", "-", "48000", "32"], arguments);
     }
 
     [Theory]
@@ -83,6 +83,8 @@ public class DecoderProcessOptionsTests
         Assert.DoesNotContain("--ecc2", arguments);
         Assert.DoesNotContain("--ptu", arguments);
         Assert.DoesNotContain("--lpIQ", arguments);
+        Assert.DoesNotContain("--ecc3", arguments);
+        Assert.DoesNotContain("--dc", arguments);
     }
 
     [Fact]
@@ -99,5 +101,50 @@ public class DecoderProcessOptionsTests
         // rs1729 names this --jsn_cfq and wants Hz; --json_freq is not a real option.
         Assert.Contains("--jsn_cfq", arguments);
         Assert.Contains("404500000", arguments);
+    }
+
+    [Fact]
+    public void Rs41SoftDecisionRepair_FollowsJson_SoJsonCannotLowerIt()
+    {
+        var arguments = new DecoderProcessOptions
+        {
+            SondeType = SondeType.Rs41,
+            ExecutablePath = "rs41mod.exe",
+            SampleRate = 48_000,
+        }.BuildArguments().ToList();
+
+        // rs41mod: "--json" sets ecc=2, so "--ecc3" only takes effect after it.
+        Assert.True(arguments.IndexOf("--ecc3") > arguments.IndexOf("--json"));
+    }
+
+    [Theory]
+    [InlineData(SondeType.Rs92)]
+    [InlineData(SondeType.Dfm09)]
+    [InlineData(SondeType.M10)]
+    [InlineData(SondeType.Lms6)]
+    public void OtherTypes_HaveNoSoftDecisionRepair(SondeType type)
+    {
+        var arguments = new DecoderProcessOptions
+        {
+            SondeType = type,
+            ExecutablePath = "decoder.exe",
+            SampleRate = 48_000,
+        }.BuildArguments();
+
+        Assert.DoesNotContain("--ecc3", arguments);
+    }
+
+    [Fact]
+    public void FrequencyTracking_IsOffByDefault_AndAddsDcWhenAskedFor()
+    {
+        var defaults = new DecoderProcessOptions
+        {
+            SondeType = SondeType.Rs41,
+            ExecutablePath = "rs41mod.exe",
+            SampleRate = 48_000,
+        };
+
+        Assert.DoesNotContain("--dc", defaults.BuildArguments());
+        Assert.Contains("--dc", (defaults with { FrequencyTracking = true }).BuildArguments());
     }
 }

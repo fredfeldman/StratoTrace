@@ -1,4 +1,4 @@
-<UserControl x:Class="StratoTrace.App.Views.RadioView"
+﻿<UserControl x:Class="StratoTrace.App.Views.RadioView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -34,6 +34,12 @@
                 <Button Content="Open IQ Wave..." Margin="6,0,0,0" Padding="10,2"
                     Command="{Binding OpenIqWaveCommand}"
                     ToolTip="Open a stereo IQ Wave file as the radio input" />
+            <ComboBox Width="150" Margin="18,0,0,0" ItemsSource="{Binding SimulationChoices}"
+                      SelectedItem="{Binding SelectedSimulation}"
+                      ToolTip="{Binding SelectedSimulation.Description}" />
+            <Button Content="Simulate" Margin="6,0,0,0" Padding="10,2"
+                    Command="{Binding SimulateCommand}"
+                    ToolTip="Show what the chosen sonde types look like on the spectrum and waterfall. Simulated sondes are never saved or uploaded." />
         </WrapPanel>
 
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
@@ -96,13 +102,21 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <Grid Grid.Column="0">
+            <Grid Grid.Column="0" x:Name="PlotArea">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="2*" />
                     <RowDefinition Height="3*" />
                 </Grid.RowDefinitions>
                 <sp:WpfPlot x:Name="SpectrumPlot" Grid.Row="0" />
                 <sp:WpfPlot x:Name="WaterfallPlot" Grid.Row="1" Margin="0,4,0,0" />
+
+                <!-- Frequency under the mouse; drawn over both plots, never takes the mouse itself. -->
+                <Canvas Grid.RowSpan="2" IsHitTestVisible="False" ClipToBounds="True">
+                    <Border x:Name="CursorReadout" Visibility="Collapsed" Padding="6,2" CornerRadius="3"
+                            Background="#E0202020" BorderBrush="#80FFFFFF" BorderThickness="1">
+                        <TextBlock x:Name="CursorReadoutText" Foreground="White" FontFamily="Consolas" />
+                    </Border>
+                </Canvas>
             </Grid>
 
             <DockPanel Grid.Column="1" Width="230" Margin="8,0,0,0">

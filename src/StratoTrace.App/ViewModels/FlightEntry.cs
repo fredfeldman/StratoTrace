@@ -39,5 +39,7 @@ public sealed class FlightEntry
     /// <summary>Reloaded from an earlier session's log rather than heard in this one.</summary>
     public bool IsSaved { get; }
 
-    public string Label => $"{Track.SerialNumber}  {Track.FirstSeen.LocalDateTime:yyyy-MM-dd HH:mm}";
+    public string Label => Track.IsReplay
+        ? $"{Track.SerialNumber}  (replay, not saved)"
+        : $"{Track.SerialNumber}  {Track.FirstSeen.LocalDateTime:yyyy-MM-dd HH:mm}";
 }

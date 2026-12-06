@@ -1,0 +1,30 @@
+StratoTrace receives, decodes and tracks weather radiosondes with an SDR.
+
+BEFORE YOU START
+
+StratoTrace talks to radios through SoapySDR. Install PothosSDR (which provides SoapySDR and
+the drivers for RTL-SDR, HackRF, Airspy and others) from:
+
+    https://downloads.myriadrf.org/builds/PothosSDR/
+
+If you install it somewhere other than C:\Program Files\PothosSDR, set the environment
+variable STRATOTRACE_SOAPY_DIR to the folder that holds SoapySDR.dll. SDRplay radios also need
+SDRplay's own API, installed from sdrplay.com.
+
+Without PothosSDR the app still starts, and you can play back IQ recordings and use the
+simulator, but it cannot open a radio.
+
+LICENCE
+
+StratoTrace is Copyright (C) 2026 Fredric Feldman and is free software under the GNU General
+Public License, version 3 or later. It comes with NO WARRANTY. Its licence is installed in the
+"licenses" folder.
+
+DECODERS
+
+The radiosonde decoders installed with StratoTrace are separate programs from rs1729/RS,
+licensed under GPL-3.0. They run as their own processes and are not part of the StratoTrace
+application. Their licence and complete source code are installed in the "licenses" folder.
+
+Your settings, sonde history, flights and recordings are kept in your user folders and are not
+removed if you uninstall.
