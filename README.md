@@ -1,0 +1,102 @@
+# StratoTrace
+
+A Windows app for receiving, decoding and tracking weather-balloon radiosondes.
+
+StratoTrace drives an SDR through SoapySDR and scans the 400–406 MHz band for sondes. It works out each sonde's type and decodes several at once. As each flight goes up, it plots the track on a map and predicts where the sonde will land.
+
+## Features
+
+- **Radio:** works with HackRF, SDRplay (RSPdx-R2), BladeRF or AirSpy through SoapySDR. It shows a live spectrum and waterfall and has controls for gain, antenna and bias-T. You can record IQ or replay a capture.
+- **Find sondes:** scans the band, finds carriers, and classifies each one with rs1729's `dft_detect` before decoding it.
+- **Multi-decode:** splits one wideband IQ stream into several narrowband channels. Each channel feeds its own rs1729 decoder, run as a separate process.
+- **Supported sondes:** RS41, RS92, DFM-09/17, M10/M20, iMet-54, Meisei, LMS6, MP3-H1 and MTS01.
+- **Map:** a live track and a landing prediction, plus Follow mode, which switches to whichever flight is newest.
+- **Sonde catalogue:** a SQLite database of every sonde heard, with known frequencies imported from SondeHub launch sites.
+- **Rotator:** antenna rotator control over Hamlib `rotctld` or Easycomm.
+- **Export:** flights to CSV, KML or GPX.
+
+## Requirements
+
+- Windows 10/11 x64
+- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- [PothosSDR](https://downloads.myriadrf.org/builds/PothosSDR/), which provides SoapySDR and the driver modules. If you install it somewhere other than `C:\Program Files\PothosSDR`, set `STRATOTRACE_SOAPY_DIR` to the folder that holds `SoapySDR.dll`.
+- To build the decoders, a GCC toolchain: MinGW-w64, MSYS2 (`C:\msys64\mingw64`), or WSL with `gcc-mingw-w64-x86-64`.
+- [Git LFS](https://git-lfs.com/), to fetch the reference IQ capture.
+
+## Getting started
+
+```powershell
+git lfs install
+git clone https://github.com/fredfeldman/StratoTrace.git
+cd StratoTrace
+```
+
+### 1. Build the decoders
+
+The decoders are GPL-3.0 programs from [rs1729/RS](https://github.com/rs1729/RS). They are not stored in this repo; you build them into `native/bin`:
+
+```powershell
+git clone https://github.com/rs1729/RS.git SDRReferences/rs1729-RS
+.\native\build-decoders.ps1 -Decoders rs41mod,rs92mod,dfm09mod,m10m20mod,imet54mod,meisei100mod,lms6Xmod,mp3h1mod,mts01mod
+```
+
+The script copies the sources into `native/build` and patches them so the decoders can read a live stream from stdin. It then compiles them with `-DCYGWIN` so stdin is read in binary mode.
+
+The "Find sondes" type detection needs `dft_detect` as well:
+
+```powershell
+gcc -O2 -DCYGWIN -o native/bin/dft_detect.exe SDRReferences/rs1729-RS/scan/dft_detect.c -lm
+```
+
+To keep the decoders somewhere else, set `STRATOTRACE_DECODER_DIR`.
+
+### 2. Build and run
+
+```powershell
+dotnet build StratoTrace.slnx
+dotnet run --project src/StratoTrace.App
+```
+
+### 3. Try it without a radio
+
+On the Radio tab, click **Replay capture...** and choose `radiosonde.2022-02-15T13_23_20_419.wav`. This is a real RS41 recording at 405.81 MHz. Then click **Find sondes** and **Decode**, and the sonde appears on the Decode and Map tabs.
+
+## Tests
+
+```powershell
+dotnet test StratoTrace.slnx
+```
+
+Some tests replay the reference WAV, and the decoder host tests run against `tests/StratoTrace.StubDecoder`. A test skips itself if what it needs is missing.
+
+## Project layout
+
+```
+src/
+  StratoTrace.App        WPF shell (Radio | Decode | Map | Sondes | Settings), DI, view models
+  StratoTrace.Core       telemetry model, sonde types, geo maths, landing prediction
+  StratoTrace.Sdr        SoapySDR P/Invoke, device registry, IQ replay and recording, WAV reader
+  StratoTrace.Dsp        NCO + decimating FIR channel extractor, FFT, carrier detection, FM demod
+  StratoTrace.Decoders   decoder process host, JSON parser, dft_detect classifier
+  StratoTrace.Data       EF Core SQLite catalogue, SondeHub site import
+  StratoTrace.Mapping    placeholder (the map currently lives in StratoTrace.App)
+  StratoTrace.Export     CSV / KML / GPX writers
+  StratoTrace.Rotator    rotctld and Easycomm clients
+tests/                   xUnit tests, plus a stub decoder used by the process-host tests
+native/                  decoder build script and stream-read patch (binaries are git-ignored)
+```
+
+`StratoTracePlan.md` is the design document.
+
+## Data locations
+
+| What | Where |
+|---|---|
+| Settings, sonde database, logs | `%LOCALAPPDATA%\StratoTrace` |
+| IQ captures, flight logs | `Documents\StratoTrace` |
+
+Earlier versions were called RadioSonde. On first start, StratoTrace moves the old `RadioSonde` folders to these locations.
+
+## Licensing
+
+The rs1729 decoders are GPL-3.0. StratoTrace keeps them at arm's length: they run as separate processes and exchange only IQ samples and JSON over stdio, and none of their code is linked into the app. `native/patches/rs-stream-read.c.inc` changes GPL code, so it is GPL-3.0 itself. [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) sets out the rules that keep this boundary in place, and what you must do if you distribute the decoder binaries.
