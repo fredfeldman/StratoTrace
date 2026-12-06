@@ -28,6 +28,5 @@ native/build/
 ## Read-only upstream clones kept for reference only (see StratoTracePlan.md)
 SDRReferences/
 
-## Large local test data (reference IQ capture and its archive)
-*.wav
+## Large local archive (the reference capture .wav is stored with Git LFS)
 *.zip
