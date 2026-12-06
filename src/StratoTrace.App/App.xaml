@@ -5,6 +5,8 @@
              xmlns:local="clr-namespace:StratoTrace.App">
     <Application.Resources>
         <converters:InverseBooleanConverter x:Key="InverseBoolean" />
+        <converters:UnitValueConverter x:Key="UnitValue" />
+        <converters:LookAnglesConverter x:Key="LookAngles" />
 
         <Style x:Key="Placeholder" TargetType="TextBlock">
             <Setter Property="Margin" Value="16" />

@@ -238,9 +238,15 @@ public sealed class SondeHubUploader : IAsyncDisposable
 
                 if (code is >= 201 and < 300)
                 {
-                    // Accepted, but some frames were refused; the body says which and why.
-                    Interlocked.Add(ref _framesUploaded, count);
-                    Report(true, $"Uploaded {count} frame(s) with issues: {Summarise(body)}");
+                    // Some or all frames were refused; the body lists an error per refused frame.
+                    // SondeHub answers this way when it refuses the software outright, so count
+                    // only what it kept.
+                    var refused = Math.Min(CountErrors(body), count);
+                    var kept = count - refused;
+                    Interlocked.Add(ref _framesUploaded, kept);
+                    Report(kept > 0, kept == count
+                        ? $"Uploaded {count} frame(s) with warnings: {Summarise(body)}"
+                        : $"SondeHub refused {refused} of {count} frame(s): {Summarise(body)}");
                     return;
                 }
 
@@ -339,6 +345,19 @@ public sealed class SondeHubUploader : IAsyncDisposable
         }
 
         StatusChanged?.Invoke(this, status);
+    }
+
+    /// <summary>How many entries a SondeHub response's "errors" list holds; 0 if it has none.</summary>
+    internal static int CountErrors(string body)
+    {
+        try
+        {
+            return JsonNode.Parse(body) is JsonObject { } root && root["errors"] is JsonArray errors ? errors.Count : 0;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return 0;
+        }
     }
 
     /// <summary>Pulls the error messages out of a SondeHub response, or trims the raw text.</summary>

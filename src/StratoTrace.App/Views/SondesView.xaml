@@ -4,6 +4,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:StratoTrace.App.ViewModels"
+             xmlns:services="clr-namespace:StratoTrace.App.Services"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance Type=vm:SondesViewModel}">
     <UserControl.Resources>
@@ -47,10 +48,44 @@
                     <DataGridTextColumn Header="MHz" Binding="{Binding FrequencyMhz, StringFormat=F3}" Width="70" />
                     <DataGridTextColumn Header="Last heard" Binding="{Binding LastHeard, StringFormat=g}" Width="120" />
                     <DataGridTextColumn Header="Frames" Binding="{Binding FrameCount}" Width="55" />
-                    <DataGridTextColumn Header="Alt (m)" Binding="{Binding LastAltitudeMeters, StringFormat=N0}" Width="65" />
-                    <DataGridTextColumn Header="Max (m)" Binding="{Binding MaxAltitudeMeters, StringFormat=N0}" Width="65" />
+                    <DataGridTextColumn Header="{Binding Source={x:Static services:DisplayPreferences.Current}, Path=AltitudeUnit}" HeaderStringFormat="Alt ({0})" Width="70">
+                        <DataGridTextColumn.Binding>
+                            <MultiBinding Converter="{StaticResource UnitValue}" ConverterParameter="Altitude:bare">
+                                <Binding Path="LastAltitudeMeters" />
+                                <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                            </MultiBinding>
+                        </DataGridTextColumn.Binding>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="{Binding Source={x:Static services:DisplayPreferences.Current}, Path=AltitudeUnit}" HeaderStringFormat="Max ({0})" Width="70">
+                        <DataGridTextColumn.Binding>
+                            <MultiBinding Converter="{StaticResource UnitValue}" ConverterParameter="Altitude:bare">
+                                <Binding Path="MaxAltitudeMeters" />
+                                <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                            </MultiBinding>
+                        </DataGridTextColumn.Binding>
+                    </DataGridTextColumn>
                     <DataGridTextColumn Header="Lat" Binding="{Binding LastLatitude, StringFormat=F4}" Width="70" />
                     <DataGridTextColumn Header="Lon" Binding="{Binding LastLongitude, StringFormat=F4}" Width="70" />
+                    <DataGridTextColumn Header="Az" Width="45">
+                        <DataGridTextColumn.Binding>
+                            <MultiBinding Converter="{StaticResource LookAngles}" ConverterParameter="az">
+                                <Binding Path="LastLatitude" />
+                                <Binding Path="LastLongitude" />
+                                <Binding Path="LastAltitudeMeters" />
+                                <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                            </MultiBinding>
+                        </DataGridTextColumn.Binding>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="{Binding Source={x:Static services:DisplayPreferences.Current}, Path=DistanceUnit}" HeaderStringFormat="Dist ({0})" Width="70">
+                        <DataGridTextColumn.Binding>
+                            <MultiBinding Converter="{StaticResource LookAngles}" ConverterParameter="dist">
+                                <Binding Path="LastLatitude" />
+                                <Binding Path="LastLongitude" />
+                                <Binding Path="LastAltitudeMeters" />
+                                <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                            </MultiBinding>
+                        </DataGridTextColumn.Binding>
+                    </DataGridTextColumn>
                     <DataGridTextColumn Header="Subtype" Binding="{Binding Subtype}" Width="80" />
                 </DataGrid.Columns>
             </DataGrid>

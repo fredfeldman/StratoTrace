@@ -1,3 +1,5 @@
+using StratoTrace.Core;
+
 namespace StratoTrace.Rotator;
 
 public readonly record struct RotatorPosition(double AzimuthDegrees, double ElevationDegrees);
@@ -12,14 +14,11 @@ public static class RotatorGeometry
         double sondeLongitude,
         double sondeAltitudeMeters)
     {
-        var azimuth = StratoTrace.Core.GeoMath.BearingDegrees(
-            receiverLatitude, receiverLongitude, sondeLatitude, sondeLongitude);
-        var groundDistance = StratoTrace.Core.GeoMath.DistanceMeters(
-            receiverLatitude, receiverLongitude, sondeLatitude, sondeLongitude);
-        var elevation = Math.Atan2(
-                sondeAltitudeMeters - receiverAltitudeMeters,
-                Math.Max(groundDistance, 1)) * 180 / Math.PI;
+        // Same look angles the app displays, so the antenna points where the screen says.
+        var look = GeoMath.GetLookAngles(
+            receiverLatitude, receiverLongitude, receiverAltitudeMeters,
+            sondeLatitude, sondeLongitude, sondeAltitudeMeters);
 
-        return new RotatorPosition(azimuth, Math.Clamp(elevation, -90, 90));
+        return new RotatorPosition(look.AzimuthDegrees, Math.Clamp(look.ElevationDegrees, -90, 90));
     }
 }

@@ -7,6 +7,7 @@ using Mapsui.Projections;
 using Mapsui.Styles;
 using Mapsui.Tiling;
 using NetTopologySuite.Geometries;
+using StratoTrace.App.Services;
 using StratoTrace.App.ViewModels;
 using StratoTrace.Core;
 using ScottPlot.Plottables;
@@ -20,10 +21,28 @@ public partial class MapView : UserControl
     private const string ReceiverLayerName = "receiver";
     private const string LaunchSiteLayerName = "launch-sites";
     private const string PredictionLayerName = "prediction";
+    private const string ReceivedPointsLayerName = "received-points";
+
+    /// <summary>The map features of one flight, extended as frames arrive instead of rebuilt.</summary>
+    private sealed class Trace
+    {
+        public bool Selected { get; set; }
+
+        public int PointCount { get; set; }
+
+        public List<IFeature> Dots { get; } = [];
+
+        public IFeature? Line { get; set; }
+
+        public IStyle? DotStyle { get; set; }
+    }
+
+    private readonly Dictionary<FlightTrack, Trace> _traces = new(ReferenceEqualityComparer.Instance);
 
     private MapViewModel? _viewModel;
     private SignalXY? _altitudeSignal;
     private MemoryLayer? _trackLayer;
+    private MemoryLayer? _receivedPointsLayer;
     private MemoryLayer? _positionLayer;
     private MemoryLayer? _receiverLayer;
     private MemoryLayer? _launchSiteLayer;
@@ -42,7 +61,7 @@ public partial class MapView : UserControl
     {
         AltitudePlot.Plot.Clear();
         AltitudePlot.Plot.Axes.DateTimeTicksBottom();
-        AltitudePlot.Plot.YLabel("Altitude (m)");
+        AltitudePlot.Plot.YLabel($"Altitude ({DisplayPreferences.Current.AltitudeUnit})");
         AltitudePlot.Plot.HideGrid();
         AltitudePlot.Refresh();
 
@@ -53,13 +72,9 @@ public partial class MapView : UserControl
 
         Map.Map.Layers.Add(OpenStreetMap.CreateTileLayer("StratoTrace"));
 
-        _trackLayer = new MemoryLayer(TrackLayerName)
-        {
-            Style = new VectorStyle
-            {
-                Line = new Pen(Color.FromArgb(220, 220, 60, 30), 3),
-            },
-        };
+        // Each flight carries its own colour, so these layers style per feature.
+        _trackLayer = new MemoryLayer(TrackLayerName) { Style = null };
+        _receivedPointsLayer = new MemoryLayer(ReceivedPointsLayerName) { Style = null };
 
         _positionLayer = new MemoryLayer(PositionLayerName)
         {
@@ -110,6 +125,7 @@ public partial class MapView : UserControl
         };
 
         Map.Map.Layers.Add(_trackLayer);
+        Map.Map.Layers.Add(_receivedPointsLayer);
         Map.Map.Layers.Add(_predictionLayer);
         Map.Map.Layers.Add(_landingLayer);
         Map.Map.Layers.Add(_receiverLayer);
@@ -171,8 +187,17 @@ public partial class MapView : UserControl
 
     private void OnZoomRequested(object? sender, EventArgs e)
     {
-        var points = _viewModel?.SelectedTrack?.Snapshot();
-        if (points is null or { Count: 0 })
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        // With every flight drawn, fit them all; otherwise just the selected one.
+        var tracks = _viewModel.ShowAllFlights
+            ? _viewModel.Flights.Select(entry => entry.Track)
+            : _viewModel.SelectedTrack is { } selected ? [selected] : [];
+        var points = tracks.SelectMany(track => track.Snapshot()).ToList();
+        if (points.Count == 0)
         {
             return;
         }
@@ -200,7 +225,7 @@ public partial class MapView : UserControl
     private void Redraw()
     {
         if (_viewModel is null || _trackLayer is null || _positionLayer is null
-            || _receiverLayer is null || _launchSiteLayer is null)
+            || _receiverLayer is null || _launchSiteLayer is null || _receivedPointsLayer is null)
         {
             return;
         }
@@ -225,16 +250,17 @@ public partial class MapView : UserControl
             _receiverLayer.Features = [];
         }
 
+        DrawTraces();
+
         var track = _viewModel.SelectedTrack;
         var points = track?.Snapshot();
 
         if (points is null or { Count: 0 })
         {
-            _trackLayer.Features = [];
             _positionLayer.Features = [];
             AltitudePlot.Plot.Clear();
             AltitudePlot.Plot.Axes.DateTimeTicksBottom();
-            AltitudePlot.Plot.YLabel("Altitude (m)");
+            AltitudePlot.Plot.YLabel($"Altitude ({DisplayPreferences.Current.AltitudeUnit})");
             AltitudePlot.Plot.HideGrid();
             AltitudePlot.Refresh();
             Map.Refresh();
@@ -242,30 +268,15 @@ public partial class MapView : UserControl
         }
 
         var times = points.Select(point => point.Timestamp.UtcDateTime.ToOADate()).ToArray();
-        var altitudes = points.Select(point => point.AltitudeMeters).ToArray();
+        var unitSystem = DisplayPreferences.Current.UnitSystem;
+        var altitudes = points.Select(point => Units.Convert(Quantity.Altitude, point.AltitudeMeters, unitSystem)).ToArray();
         AltitudePlot.Plot.Clear();
         _altitudeSignal = AltitudePlot.Plot.Add.SignalXY(times, altitudes);
         _altitudeSignal.LineWidth = 2;
         AltitudePlot.Plot.Axes.DateTimeTicksBottom();
-        AltitudePlot.Plot.YLabel("Altitude (m)");
+        AltitudePlot.Plot.YLabel($"Altitude ({DisplayPreferences.Current.AltitudeUnit})");
         AltitudePlot.Plot.HideGrid();
         AltitudePlot.Refresh();
-
-        if (_viewModel.ShowTrack && points.Count >= 2)
-        {
-            var coordinates = new Coordinate[points.Count];
-            for (var i = 0; i < points.Count; i++)
-            {
-                var (x, y) = SphericalMercator.FromLonLat(points[i].Longitude, points[i].Latitude);
-                coordinates[i] = new Coordinate(x, y);
-            }
-
-            _trackLayer.Features = [new GeometryFeature { Geometry = new LineString(coordinates) }];
-        }
-        else
-        {
-            _trackLayer.Features = [];
-        }
 
         var last = points[^1];
         var (px, py) = SphericalMercator.FromLonLat(last.Longitude, last.Latitude);
@@ -279,6 +290,106 @@ public partial class MapView : UserControl
         }
 
         Map.Refresh();
+    }
+
+    /// <summary>
+    /// Draws where each flight was when its frames were received: a line through the positions
+    /// and, optionally, a dot at each one. The selected flight is drawn last, on top and bolder.
+    /// </summary>
+    private void DrawTraces()
+    {
+        if (_viewModel is null || _trackLayer is null || _receivedPointsLayer is null)
+        {
+            return;
+        }
+
+        var selected = _viewModel.SelectedFlight;
+        var visible = _viewModel.ShowAllFlights
+            ? _viewModel.Flights.Where(entry => !ReferenceEquals(entry, selected)).ToList()
+            : [];
+        if (selected is not null)
+        {
+            visible.Add(selected);
+        }
+
+        var lines = new List<IFeature>();
+        var dots = new List<IFeature>();
+        foreach (var entry in visible)
+        {
+            var trace = UpdateTrace(entry, ReferenceEquals(entry, selected));
+            if (_viewModel.ShowTrack && trace.Line is not null)
+            {
+                lines.Add(trace.Line);
+            }
+
+            if (_viewModel.ShowReceivedPoints)
+            {
+                dots.AddRange(trace.Dots);
+            }
+        }
+
+        // Forget flights that have been cleared.
+        foreach (var gone in _traces.Keys.Where(track => _viewModel.Flights.All(entry => entry.Track != track)).ToList())
+        {
+            _traces.Remove(gone);
+        }
+
+        _trackLayer.Features = lines;
+        _receivedPointsLayer.Features = dots;
+    }
+
+    private Trace UpdateTrace(FlightEntry entry, bool isSelected)
+    {
+        if (!_traces.TryGetValue(entry.Track, out var trace) || trace.Selected != isSelected)
+        {
+            trace = new Trace { Selected = isSelected };
+            _traces[entry.Track] = trace;
+        }
+
+        if (trace.PointCount == entry.Track.PointCount && trace.PointCount > 0)
+        {
+            return trace;
+        }
+
+        var color = entry.Color;
+        trace.DotStyle ??= new SymbolStyle
+        {
+            SymbolScale = isSelected ? 0.22 : 0.16,
+            Fill = new Brush(Color.FromArgb(isSelected ? 255 : 200, color.R, color.G, color.B)),
+            Outline = new Pen(Color.FromArgb(isSelected ? 230 : 150, 255, 255, 255), 1),
+        };
+
+        var points = entry.Track.Snapshot();
+        for (var i = trace.PointCount; i < points.Count; i++)
+        {
+            var (x, y) = SphericalMercator.FromLonLat(points[i].Longitude, points[i].Latitude);
+            var dot = new PointFeature(new MPoint(x, y));
+            dot.Styles.Add(trace.DotStyle);
+            trace.Dots.Add(dot);
+        }
+
+        trace.PointCount = points.Count;
+
+        if (points.Count >= 2)
+        {
+            var coordinates = new Coordinate[points.Count];
+            for (var i = 0; i < points.Count; i++)
+            {
+                var (x, y) = SphericalMercator.FromLonLat(points[i].Longitude, points[i].Latitude);
+                coordinates[i] = new Coordinate(x, y);
+            }
+
+            var line = new GeometryFeature { Geometry = new LineString(coordinates) };
+            line.Styles.Add(new VectorStyle
+            {
+                Line = new Pen(
+                    Color.FromArgb(isSelected ? 220 : 150, color.R, color.G, color.B),
+                    isSelected ? 3 : 2),
+            });
+            trace.Line = line;
+        }
+
+        return trace;
     }
 
     private void DrawPrediction()

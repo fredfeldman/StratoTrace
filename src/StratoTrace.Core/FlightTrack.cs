@@ -44,8 +44,10 @@ public sealed class FlightTrack
 
     public SondeType Type { get; }
 
-    public DateTimeOffset FirstSeen { get; }
+    /// <summary>When the first frame was received; a flight reloaded from disk keeps its original time.</summary>
+    public DateTimeOffset FirstSeen { get; private set; }
 
+    /// <summary>When the latest frame was received.</summary>
     public DateTimeOffset LastSeen { get; private set; }
 
     public SondeTelemetry? Latest { get; private set; }
@@ -94,6 +96,11 @@ public sealed class FlightTrack
                 return false;
             }
 
+            if (_points.Count == 0)
+            {
+                FirstSeen = telemetry.ReceivedAt;
+            }
+
             _points.Add(new TrackPoint(
                 telemetry.Latitude,
                 telemetry.Longitude,
@@ -104,7 +111,7 @@ public sealed class FlightTrack
             // State is updated under the same lock: two decoders can deliver the same serial
             // concurrently, and Latest/phase must stay consistent with the point list.
             Latest = telemetry;
-            LastSeen = DateTimeOffset.UtcNow;
+            LastSeen = telemetry.ReceivedAt;
 
             if (telemetry.AltitudeMeters > MaxAltitudeMeters)
             {

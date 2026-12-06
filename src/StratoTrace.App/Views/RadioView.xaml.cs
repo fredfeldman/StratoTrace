@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using StratoTrace.App.ViewModels;
 using ScottPlot;
@@ -15,6 +15,9 @@ public partial class RadioView : UserControl
     public RadioView()
     {
         InitializeComponent();
+
+        // Tick spacing depends on the plot width.
+        SpectrumPlot.SizeChanged += (_, _) => _labelledCenterHz = double.NaN;
         DataContextChanged += OnDataContextChanged;
         Unloaded += OnUnloaded;
         Loaded += OnLoaded;
@@ -80,7 +83,8 @@ public partial class RadioView : UserControl
         SpectrumPlot.Plot.Axes.SetLimits(left, right, -120, 0);
         SpectrumPlot.Plot.YLabel("dBFS");
         SpectrumPlot.Plot.HideGrid();
-        SpectrumPlot.Plot.Layout.Fixed(new PixelPadding(left: PlotLeftPadding, right: PlotRightPadding, bottom: 30, top: 8));
+        SpectrumPlot.Plot.Layout.Fixed(new PixelPadding(left: PlotLeftPadding, right: PlotRightPadding, bottom: 44, top: 8));
+        _labelledCenterHz = double.NaN;
         SpectrumPlot.Refresh();
 
         WaterfallPlot.Plot.Clear();
@@ -95,8 +99,54 @@ public partial class RadioView : UserControl
         WaterfallPlot.Refresh();
     }
 
+    private double _labelledCenterHz = double.NaN;
+    private double _labelledSampleRate = double.NaN;
+
+    /// <summary>
+    /// The plot is drawn in bins, which keeps the spectrum and waterfall aligned; the ticks are
+    /// placed at round frequencies and labelled in MHz. Rebuilt whenever the radio is retuned.
+    /// </summary>
+    private void UpdateFrequencyAxis()
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        var center = _viewModel.SpectrumCenterHz;
+        var rate = _viewModel.SpectrumSampleRate;
+        if (rate <= 0 || (center == _labelledCenterHz && rate == _labelledSampleRate))
+        {
+            return;
+        }
+
+        _labelledCenterHz = center;
+        _labelledSampleRate = rate;
+
+        var bins = _viewModel.SpectrumDb.Length;
+        var lowHz = center - (rate / 2);
+        var highHz = center + (rate / 2);
+
+        // The smallest round step that keeps the labels from crowding each other.
+        double[] stepsHz = [10e3, 20e3, 25e3, 50e3, 100e3, 200e3, 250e3, 500e3, 1e6, 2e6, 2.5e6, 5e6];
+        var maxTicks = Math.Max(4, (int)(SpectrumPlot.ActualWidth / 90));
+        var step = stepsHz.FirstOrDefault(candidate => rate / candidate <= maxTicks, stepsHz[^1]);
+
+        var ticks = new ScottPlot.TickGenerators.NumericManual();
+        for (var hz = Math.Ceiling(lowHz / step) * step; hz <= highHz; hz += step)
+        {
+            var bin = ((hz - center) * bins / rate) + (bins / 2.0);
+            ticks.AddMajor(bin, (hz / 1e6).ToString("0.0##", System.Globalization.CultureInfo.CurrentCulture));
+        }
+
+        SpectrumPlot.Plot.Axes.Bottom.TickGenerator = ticks;
+        SpectrumPlot.Plot.XLabel("MHz");
+    }
+
     private void OnSpectrumUpdated(object? sender, EventArgs e)
     {
+        UpdateFrequencyAxis();
+
         // Signal and Heatmap hold the view model's arrays by reference, so only a redraw is needed.
         _waterfallHeatmap?.Update();
 

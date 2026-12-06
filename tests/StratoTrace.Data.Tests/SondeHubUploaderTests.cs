@@ -157,6 +157,28 @@ public sealed class SondeHubUploaderTests : IDisposable
     }
 
     [Fact]
+    public async Task AcceptedStatusWithAnErrorPerFrame_CountsAsRefused()
+    {
+        // What SondeHub actually returns for software it does not know yet: 202 with errors.
+        var handler = new FakeHandler
+        {
+            ResponseBody = """{"message":"some or all payloads could not be processed","errors":[{"error_message":"This software is unknown to us!"},{"error_message":"This software is unknown to us!"}]}""",
+        };
+        handler.Responses.Enqueue(HttpStatusCode.Accepted);
+        await using var uploader = Create(handler);
+        uploader.Configure(true, shareStation: true, Station);
+
+        uploader.Enqueue(Frame(1), null);
+        uploader.Enqueue(Frame(2), null);
+        await uploader.FlushAsync();
+
+        Assert.Equal(0, uploader.FramesUploaded);
+        Assert.False(uploader.LastStatus!.Succeeded);
+        Assert.Contains("refused 2 of 2", uploader.LastStatus.Message);
+        Assert.Contains("unknown to us", uploader.LastStatus.Message);
+    }
+
+    [Fact]
     public async Task NotSharingTheStation_RegistersTheCallsignWithoutAPosition()
     {
         var handler = new FakeHandler();

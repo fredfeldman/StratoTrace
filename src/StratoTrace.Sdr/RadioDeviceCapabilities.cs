@@ -60,6 +60,20 @@ public sealed record RadioDeviceCapabilities
     /// </summary>
     public bool SupportsDcOffsetCorrection { get; init; }
 
+    /// <summary>
+    /// Lowest sample rate the hardware gives a clean signal at. Drivers often list rates below it
+    /// that work but alias badly, so the rate choices start here.
+    /// </summary>
+    public double MinimumUsableSampleRate { get; init; }
+
+    /// <summary>
+    /// HackRF: below 2 MS/s its narrowest baseband filter (1.75 MHz) can no longer stop
+    /// out-of-band signals folding back in, and the ADC is used outside its intended range;
+    /// Great Scott Gadgets recommend 2 MS/s or more. Other hardware has no such floor here.
+    /// </summary>
+    public static double MinimumUsableSampleRateFor(string hardwareKey) =>
+        hardwareKey.Contains("hackrf", StringComparison.OrdinalIgnoreCase) ? 2_000_000 : 0;
+
     /// <summary>Largest sample rate that is safe to run continuously, used to bound wideband scanning.</summary>
     public double MaxSampleRate =>
         SampleRates.Count > 0

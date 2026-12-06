@@ -15,10 +15,7 @@ public sealed class FlightSessionLogger : IDisposable
     public FlightSessionLogger(SondeTrackService tracks)
     {
         _tracks = tracks;
-        _directory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            "StratoTrace",
-            "flights");
+        _directory = FlightHistory.Directory;
         _tracks.TrackUpdated += OnTrackUpdated;
     }
 

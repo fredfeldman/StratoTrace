@@ -4,6 +4,7 @@ using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using StratoTrace.App.Services;
+using StratoTrace.Core;
 using StratoTrace.Data.SondeHub;
 
 namespace StratoTrace.App.ViewModels;
@@ -30,7 +31,24 @@ public sealed partial class SettingsViewModel : ObservableObject
     private double _receiverLongitude;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ReceiverAltitudeDisplay))]
     private double _receiverAltitudeMeters;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ReceiverAltitudeDisplay))]
+    [NotifyPropertyChangedFor(nameof(AltitudeUnit))]
+    private UnitSystem _unitSystem = UnitSystem.Metric;
+
+    public IReadOnlyList<UnitSystem> UnitSystems { get; } = Enum.GetValues<UnitSystem>();
+
+    public string AltitudeUnit => Units.Label(Quantity.Altitude, UnitSystem);
+
+    /// <summary>The station altitude in the user's unit; stored in metres.</summary>
+    public double ReceiverAltitudeDisplay
+    {
+        get => Math.Round(Units.Convert(Quantity.Altitude, ReceiverAltitudeMeters, UnitSystem), 1);
+        set => ReceiverAltitudeMeters = UnitSystem == UnitSystem.Metric ? value : value / Units.FeetPerMeter;
+    }
 
     [ObservableProperty]
     private bool _sondeHubEnabled;
@@ -75,7 +93,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         SondeHubContactEmail = settings.SondeHubContactEmail ?? SondeHubContactEmail;
         SondeHubShareStation = settings.SondeHubShareStation ?? SondeHubShareStation;
         SondeHubTestMode = settings.SondeHubTestMode ?? SondeHubTestMode;
+        if (Enum.TryParse<UnitSystem>(settings.UnitSystem, ignoreCase: true, out var units))
+        {
+            UnitSystem = units;
+        }
+
         ConfigureSondeHub();
+        UpdateDisplayPreferences();
     }
 
     public AppSettings CaptureSettings(AppSettings settings) => settings with
@@ -89,13 +113,28 @@ public sealed partial class SettingsViewModel : ObservableObject
         SondeHubContactEmail = SondeHubContactEmail,
         SondeHubShareStation = SondeHubShareStation,
         SondeHubTestMode = SondeHubTestMode,
+        UnitSystem = UnitSystem.ToString(),
     };
 
-    partial void OnReceiverLatitudeChanged(double value) => ConfigureSondeHub();
+    partial void OnReceiverLatitudeChanged(double value) => OnStationChanged();
 
-    partial void OnReceiverLongitudeChanged(double value) => ConfigureSondeHub();
+    partial void OnReceiverLongitudeChanged(double value) => OnStationChanged();
 
-    partial void OnReceiverAltitudeMetersChanged(double value) => ConfigureSondeHub();
+    partial void OnReceiverAltitudeMetersChanged(double value) => OnStationChanged();
+
+    partial void OnUnitSystemChanged(UnitSystem value) => UpdateDisplayPreferences();
+
+    private void OnStationChanged()
+    {
+        ConfigureSondeHub();
+        UpdateDisplayPreferences();
+    }
+
+    private void UpdateDisplayPreferences()
+    {
+        DisplayPreferences.Current.UnitSystem = UnitSystem;
+        DisplayPreferences.Current.SetStation(ReceiverLatitude, ReceiverLongitude, ReceiverAltitudeMeters);
+    }
 
     partial void OnSondeHubEnabledChanged(bool value) => ConfigureSondeHub();
 

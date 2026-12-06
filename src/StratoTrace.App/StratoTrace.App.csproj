@@ -26,6 +26,13 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\StratoTrace.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The exe icon above, and the same file as a resource for the window's title bar. -->
+    <Resource Include="Assets\StratoTrace.ico" />
+    <None Remove="Assets\make-icon.ps1" />
+  </ItemGroup>
 
 </Project>

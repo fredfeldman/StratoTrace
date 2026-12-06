@@ -201,6 +201,21 @@ public class FlightTrackTests
 
         Assert.Equal(2000, track.Latest!.AltitudeMeters);
     }
+
+    [Fact]
+    public void FirstAndLastSeen_ComeFromTheFramesReceptionTimes()
+    {
+        // A flight reloaded from a log must keep the times it was really heard.
+        var track = Track();
+        var first = Frame(1000, 5, 1) with { ReceivedAt = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero) };
+        var last = Frame(1005, 5, 2) with { ReceivedAt = new DateTimeOffset(2026, 1, 2, 3, 4, 6, TimeSpan.Zero) };
+
+        track.Add(first);
+        track.Add(last);
+
+        Assert.Equal(first.ReceivedAt, track.FirstSeen);
+        Assert.Equal(last.ReceivedAt, track.LastSeen);
+    }
 }
 
 public class SondeTelemetryTests

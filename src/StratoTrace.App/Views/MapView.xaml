@@ -11,13 +11,29 @@
     <DockPanel Margin="8">
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
             <Label Content="Flight" VerticalAlignment="Center" Padding="0,0,4,0" />
-            <ComboBox Width="200" ItemsSource="{Binding Tracks}" SelectedItem="{Binding SelectedTrack}"
-                      DisplayMemberPath="SerialNumber" />
+            <ComboBox Width="230" ItemsSource="{Binding Flights}" SelectedItem="{Binding SelectedFlight}"
+                      ToolTip="The flight described below; reloaded flights show the date they were first heard">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:FlightEntry}">
+                        <StackPanel Orientation="Horizontal">
+                            <Rectangle Width="12" Height="12" Fill="{Binding Swatch}" Margin="0,0,6,0"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Label}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+            <CheckBox Content="All flights" VerticalAlignment="Center" Margin="12,0,0,0"
+                      ToolTip="Draw every flight in its own colour, not just the selected one"
+                      IsChecked="{Binding ShowAllFlights}" />
 
             <CheckBox Content="Follow" VerticalAlignment="Center" Margin="12,0,0,0"
                       IsChecked="{Binding FollowTarget}" />
             <CheckBox Content="Show track" VerticalAlignment="Center" Margin="12,0,0,0"
                       IsChecked="{Binding ShowTrack}" />
+            <CheckBox Content="Received frames" VerticalAlignment="Center" Margin="12,0,0,0"
+                      ToolTip="Mark each position where a frame was received"
+                      IsChecked="{Binding ShowReceivedPoints}" />
             <CheckBox Content="Predict landing" VerticalAlignment="Center" Margin="12,0,0,0"
                       IsChecked="{Binding ShowPrediction}" />
 

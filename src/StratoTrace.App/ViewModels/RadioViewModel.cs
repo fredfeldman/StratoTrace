@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Threading.Channels;
 using System.Windows.Threading;
@@ -104,6 +104,15 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
     /// <summary>Raised on the UI thread when a new spectrum frame is ready to draw.</summary>
     public event EventHandler? SpectrumUpdated;
+
+    private double _spectrumCenterHz;
+    private double _spectrumSampleRate;
+
+    /// <summary>Tuned frequency of the latest spectrum frame; its middle bin.</summary>
+    public double SpectrumCenterHz => Volatile.Read(ref _spectrumCenterHz);
+
+    /// <summary>Sample rate of the latest spectrum frame; the span from first to last bin.</summary>
+    public double SpectrumSampleRate => Volatile.Read(ref _spectrumSampleRate);
 
     public ObservableCollection<RadioDeviceInfo> Devices { get; } = [];
 
@@ -799,8 +808,9 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             ? previous
             : Antennas.FirstOrDefault();
 
+        var lowest = Math.Max(250_000, capabilities.MinimumUsableSampleRate);
         _sampleRateOptions = capabilities.SampleRates.Count > 0
-            ? [.. capabilities.SampleRates.Where(rate => rate is >= 250_000 and <= 10_000_000)]
+            ? [.. capabilities.SampleRates.Where(rate => rate >= lowest && rate <= 10_000_000)]
             : [2.048e6];
 
         if (_sampleRateOptions.Length == 0)
@@ -867,6 +877,8 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
                     if (block.Length >= FftSize)
                     {
                         _analyzer.Process(block.Span[..FftSize], _spectrumScratch);
+                        Volatile.Write(ref _spectrumCenterHz, block.CenterFrequency);
+                        Volatile.Write(ref _spectrumSampleRate, block.SampleRate);
                         UpdateSpectrum();
                     }
                 }

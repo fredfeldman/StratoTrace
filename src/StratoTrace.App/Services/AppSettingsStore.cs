@@ -50,6 +50,16 @@ public sealed record AppSettings
     public bool? SondeHubShareStation { get; init; }
 
     public bool? SondeHubTestMode { get; init; }
+
+    /// <summary>"Metric" or "Imperial".</summary>
+    public string? UnitSystem { get; init; }
+
+    public bool? MapShowAllFlights { get; init; }
+
+    public bool? MapShowReceivedPoints { get; init; }
+
+    /// <summary>When the map was last cleared; saved flights from before then are not reloaded.</summary>
+    public DateTimeOffset? FlightsClearedAt { get; init; }
 }
 
 /// <summary>Loads and saves <see cref="AppSettings"/> as JSON under LocalApplicationData.</summary>

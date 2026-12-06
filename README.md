@@ -10,7 +10,7 @@ StratoTrace drives an SDR through SoapySDR and scans the 400–406 MHz band for 
 - **Find sondes:** scans the band, finds carriers, and classifies each one with rs1729's `dft_detect` before decoding it.
 - **Multi-decode:** splits one wideband IQ stream into several narrowband channels. Each channel feeds its own rs1729 decoder, run as a separate process.
 - **Supported sondes:** RS41, RS92, DFM-09/17, M10/M20, iMet-54, Meisei, LMS6, MP3-H1 and MTS01.
-- **Map:** a live track and a landing prediction, plus Follow mode, which switches to whichever flight is newest.
+- **Map:** a live track and a landing prediction, plus Follow mode, which switches to whichever flight is newest. The trace marks each position where a frame was received, so gaps in reception show. Flights are reloaded from their logs when the app restarts. You can pick any flight, or show every flight at once, each in its own colour.
 - **Sonde catalogue:** a SQLite database of every sonde heard, with known frequencies imported from SondeHub launch sites.
 - **Rotator:** antenna rotator control over Hamlib `rotctld` or Easycomm.
 - **Export:** flights to CSV, KML or GPX.

@@ -27,6 +27,17 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Settings.ApplySettings(saved);
         Radio.ApplySettings(saved);
         Decode.ApplySettings(saved);
+        Map.ApplySettings(saved);
+        Map.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(MapViewModel.ShowAllFlights)
+                or nameof(MapViewModel.ShowReceivedPoints)
+                or nameof(MapViewModel.ClearedAt))
+            {
+                SaveSettings();
+            }
+        };
+        _ = Map.RestoreSavedFlightsAsync();
 
         // The receiver location is entered by hand; save it straight away rather than on exit.
         Settings.PropertyChanged += OnSettingsChanged;
@@ -68,6 +79,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         settings = Settings.CaptureSettings(settings);
         settings = Radio.CaptureSettings(settings);
         settings = Decode.CaptureSettings(settings);
+        settings = Map.CaptureSettings(settings);
         _settingsStore.Save(settings);
     }
 
@@ -88,6 +100,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (e.PropertyName is nameof(SettingsViewModel.ReceiverLatitude)
             or nameof(SettingsViewModel.ReceiverLongitude)
             or nameof(SettingsViewModel.ReceiverAltitudeMeters)
+            or nameof(SettingsViewModel.UnitSystem)
             or nameof(SettingsViewModel.SondeHubEnabled)
             or nameof(SettingsViewModel.SondeHubCallsign)
             or nameof(SettingsViewModel.SondeHubAntenna)

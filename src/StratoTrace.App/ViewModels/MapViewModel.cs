@@ -40,6 +40,17 @@ public sealed partial class MapViewModel : ObservableObject
         };
         _tracks.TrackAdded += OnTrackAdded;
         _tracks.TrackUpdated += OnTrackUpdated;
+        _tracks.TracksRestored += OnTracksRestored;
+
+        // Units or station position changed: re-word the summary and redraw the altitude plot.
+        DisplayPreferences.Current.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(DisplayPreferences.Revision))
+            {
+                RefreshSummary();
+                MapDataChanged?.Invoke(this, EventArgs.Empty);
+            }
+        };
 
         // Redraw on a timer rather than per frame; sondes report about once a second but a
         // replayed capture can arrive far faster.
@@ -64,10 +75,28 @@ public sealed partial class MapViewModel : ObservableObject
     /// <summary>Raised on the UI thread when the map layers should be rebuilt.</summary>
     public event EventHandler? MapDataChanged;
 
-    public ObservableCollection<FlightTrack> Tracks { get; } = [];
+    /// <summary>Every flight on the map: reloaded ones first, oldest first, then those heard now.</summary>
+    public ObservableCollection<FlightEntry> Flights { get; } = [];
 
+    /// <summary>The flight the summary, altitude plot and prediction describe.</summary>
     [ObservableProperty]
-    private FlightTrack? _selectedTrack;
+    [NotifyPropertyChangedFor(nameof(SelectedTrack))]
+    private FlightEntry? _selectedFlight;
+
+    public FlightTrack? SelectedTrack => SelectedFlight?.Track;
+
+    /// <summary>Draw every flight, each in its own colour, not just the selected one.</summary>
+    [ObservableProperty]
+    private bool _showAllFlights;
+
+    /// <summary>Mark each position where a frame was received along the trace.</summary>
+    [ObservableProperty]
+    private bool _showReceivedPoints = true;
+
+    /// <summary>When the map was last cleared; saved flights from before then are not reloaded.</summary>
+    public DateTimeOffset? ClearedAt { get; private set; }
+
+    private int _nextColor;
 
     [ObservableProperty]
     private bool _followTarget = true;
@@ -127,22 +156,55 @@ public sealed partial class MapViewModel : ObservableObject
     /// <summary>Raised when the view should fit the whole track in the viewport.</summary>
     public event EventHandler? ZoomRequested;
 
+    public void ApplySettings(AppSettings settings)
+    {
+        ShowAllFlights = settings.MapShowAllFlights ?? ShowAllFlights;
+        ShowReceivedPoints = settings.MapShowReceivedPoints ?? ShowReceivedPoints;
+        ClearedAt = settings.FlightsClearedAt;
+    }
+
+    public AppSettings CaptureSettings(AppSettings settings) => settings with
+    {
+        MapShowAllFlights = ShowAllFlights,
+        MapShowReceivedPoints = ShowReceivedPoints,
+        FlightsClearedAt = ClearedAt,
+    };
+
+    /// <summary>Reloads the flights logged by earlier sessions, so the map survives a restart.</summary>
+    public async Task RestoreSavedFlightsAsync()
+    {
+        try
+        {
+            var notBefore = ClearedAt;
+            var frames = await Task.Run(() => FlightHistory.Load(notBefore));
+            var restored = await Task.Run(() => _tracks.Restore(frames));
+            Serilog.Log.Information(
+                "Reloaded {Flights} saved flight(s) from {Frames} logged frame(s)", restored.Count, frames.Count);
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "Could not reload saved flights");
+        }
+    }
+
     [RelayCommand]
     private void ClearTracks()
     {
         _tracks.Clear();
-        Tracks.Clear();
-        SelectedTrack = null;
-        Summary = "Cleared.";
+        Flights.Clear();
+        SelectedFlight = null;
+        _nextColor = 0;
+
+        // Remembered, so the logs from before now are not reloaded on the next start.
+        ClearedAt = DateTimeOffset.UtcNow;
+        OnPropertyChanged(nameof(ClearedAt));
+        Summary = "Cleared. Saved flight logs are kept on disk.";
         Phase = "-";
         MapDataChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Default location for exported flights.</summary>
-    public static string ExportDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-        "StratoTrace",
-        "flights");
+    public static string ExportDirectory => FlightHistory.Directory;
 
     [RelayCommand]
     private async Task ExportKmlAsync() =>
@@ -190,19 +252,45 @@ public sealed partial class MapViewModel : ObservableObject
         }
     }
 
-    partial void OnSelectedTrackChanged(FlightTrack? value)
+    partial void OnSelectedFlightChanged(FlightEntry? value)
     {
         RefreshSummary();
         MapDataChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    partial void OnShowAllFlightsChanged(bool value) => MapDataChanged?.Invoke(this, EventArgs.Empty);
+
+    partial void OnShowReceivedPointsChanged(bool value) => MapDataChanged?.Invoke(this, EventArgs.Empty);
+
+    private FlightEntry? EntryFor(FlightTrack track) =>
+        Flights.FirstOrDefault(entry => ReferenceEquals(entry.Track, track));
+
+    private void OnTracksRestored(object? sender, IReadOnlyList<FlightTrack> tracks) =>
+        App.Current?.Dispatcher.InvokeAsync(() =>
+        {
+            // Saved flights go ahead of anything already heard in this session, oldest first.
+            var entries = tracks
+                .OrderBy(track => track.FirstSeen)
+                .Select(track => new FlightEntry(track, _nextColor++, isSaved: true))
+                .ToList();
+            for (var i = 0; i < entries.Count; i++)
+            {
+                Flights.Insert(i, entries[i]);
+            }
+
+            // Show the most recent saved flight until a live one turns up.
+            SelectedFlight ??= entries[^1];
+            MapDataChanged?.Invoke(this, EventArgs.Empty);
+        });
+
     private void OnTrackAdded(object? sender, FlightTrack track) =>
         App.Current?.Dispatcher.InvokeAsync(() =>
         {
-            Tracks.Add(track);
+            var entry = new FlightEntry(track, _nextColor++, isSaved: false);
+            Flights.Add(entry);
             if (ShouldSwitchTo(track))
             {
-                SelectedTrack = track;
+                SelectedFlight = entry;
             }
         });
 
@@ -214,13 +302,19 @@ public sealed partial class MapViewModel : ObservableObject
             return;
         }
 
+        // Another flight's trace is on the map too.
+        if (ShowAllFlights)
+        {
+            _dirty = true;
+        }
+
         // Follow whichever flight is currently reporting: with Follow on, move off a flight that
         // has landed or gone quiet, rather than staying on the first sonde ever heard.
         App.Current?.Dispatcher.InvokeAsync(() =>
         {
-            if (ShouldSwitchTo(e.Track))
+            if (ShouldSwitchTo(e.Track) && EntryFor(e.Track) is { } entry)
             {
-                SelectedTrack = e.Track;
+                SelectedFlight = entry;
             }
         });
     }
@@ -258,13 +352,31 @@ public sealed partial class MapViewModel : ObservableObject
         }
 
         var latest = track.Latest;
+        var units = DisplayPreferences.Current;
+        var look = units.LookAnglesTo(latest.Latitude, latest.Longitude, latest.AltitudeMeters);
         Summary =
-            $"{track.SerialNumber}  |  {latest.AltitudeMeters:N0} m  |  " +
-            $"{latest.VerticalVelocity:+0.0;-0.0} m/s  |  {track.PointCount} points" +
-            (track.BurstAltitudeMeters is { } burst ? $"  |  burst {burst:N0} m" : string.Empty);
+            $"{track.SerialNumber}  |  {units.Format(Quantity.Altitude, latest.AltitudeMeters)}  |  " +
+            $"{units.Format(Quantity.ClimbRate, latest.VerticalVelocity)}  |  {track.PointCount} points" +
+            (DateTimeOffset.UtcNow - track.LastSeen > FollowStaleAfter
+                ? $"  |  last heard {track.LastSeen.LocalDateTime:yyyy-MM-dd HH:mm}"
+                : string.Empty) +
+            (track.BurstAltitudeMeters is { } burst ? $"  |  burst {units.Format(Quantity.Altitude, burst)}" : string.Empty) +
+            (look is { } angles
+                ? $"{Environment.NewLine}From station: az {angles.AzimuthDegrees:F0}°  el {angles.ElevationDegrees:F1}°  " +
+                  $"{units.Format(Quantity.Distance, angles.GroundDistanceMeters)}"
+                : string.Empty);
 
         Phase = track.Phase.ToString();
         RefreshPrediction(track);
+    }
+
+    /// <summary>Where the landing spot is from the receiving station, for planning a recovery.</summary>
+    private static string LandingFromStation(LandingPrediction prediction)
+    {
+        var units = DisplayPreferences.Current;
+        return units.LookAnglesTo(prediction.Latitude, prediction.Longitude, 0) is { } look
+            ? $", {units.Format(Quantity.Distance, look.GroundDistanceMeters)} at {look.AzimuthDegrees:F0}° from the station"
+            : string.Empty;
     }
 
     private void RefreshPrediction(FlightTrack track)
@@ -293,12 +405,13 @@ public sealed partial class MapViewModel : ObservableObject
 
         var qualifier = Prediction.IsDescending
             ? "Landing"
-            : $"If it bursts at {new LandingPredictorOptions().AssumedBurstAltitudeMeters / 1000:F0} km, landing";
+            : $"If it bursts at {DisplayPreferences.Current.Format(Quantity.Altitude, new LandingPredictorOptions().AssumedBurstAltitudeMeters)}, landing";
 
         PredictionSummary =
             $"{qualifier} near {Prediction.Latitude:F4}, {Prediction.Longitude:F4}  |  " +
-            $"{Prediction.DistanceFromCurrentMeters / 1000:F1} km " +
-            $"bearing {Prediction.BearingFromCurrentDegrees:F0}°  |  " +
+            $"{DisplayPreferences.Current.Format(Quantity.Distance, Prediction.DistanceFromCurrentMeters)} " +
+            $"bearing {Prediction.BearingFromCurrentDegrees:F0}° from the sonde" +
+            LandingFromStation(Prediction) + "  |  " +
             $"in {Prediction.TimeRemaining:hh\\:mm\\:ss}";
     }
 }

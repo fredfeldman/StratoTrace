@@ -4,6 +4,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:StratoTrace.App.ViewModels"
+             xmlns:services="clr-namespace:StratoTrace.App.Services"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance Type=vm:DecodeViewModel}">
     <UserControl.Resources>
@@ -58,8 +59,14 @@
                         <TextBlock Style="{StaticResource FieldValue}" Text="{Binding SerialNumber, FallbackValue=—}" />
 
                         <TextBlock Style="{StaticResource FieldLabel}" Text="ALTITUDE" />
-                        <TextBlock Style="{StaticResource FieldValue}"
-                                   Text="{Binding AltitudeMeters, StringFormat={}{0:N0} m, FallbackValue=—}" />
+                        <TextBlock Style="{StaticResource FieldValue}">
+                            <TextBlock.Text>
+                                <MultiBinding Converter="{StaticResource UnitValue}" ConverterParameter="Altitude" FallbackValue="—">
+                                    <Binding Path="AltitudeMeters" />
+                                    <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                                </MultiBinding>
+                            </TextBlock.Text>
+                        </TextBlock>
 
                         <TextBlock Style="{StaticResource FieldLabel}" Text="POSITION" />
                         <TextBlock Style="{StaticResource FieldValue}"
@@ -67,28 +74,70 @@
                         <TextBlock Style="{StaticResource FieldValue}"
                                    Text="{Binding Longitude, StringFormat={}{0:F5}, FallbackValue=—}" />
 
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="AZIMUTH / ELEVATION" />
+                        <TextBlock Style="{StaticResource FieldValue}">
+                            <TextBlock.Text>
+                                <MultiBinding Converter="{StaticResource LookAngles}" ConverterParameter="azel" FallbackValue="—">
+                                    <Binding Path="Latitude" />
+                                    <Binding Path="Longitude" />
+                                    <Binding Path="AltitudeMeters" />
+                                    <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                                </MultiBinding>
+                            </TextBlock.Text>
+                        </TextBlock>
+
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="DISTANCE" />
+                        <TextBlock Style="{StaticResource FieldValue}">
+                            <TextBlock.Text>
+                                <MultiBinding Converter="{StaticResource LookAngles}" ConverterParameter="distance" FallbackValue="—">
+                                    <Binding Path="Latitude" />
+                                    <Binding Path="Longitude" />
+                                    <Binding Path="AltitudeMeters" />
+                                    <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                                </MultiBinding>
+                            </TextBlock.Text>
+                        </TextBlock>
+
                         <TextBlock Style="{StaticResource FieldLabel}" Text="CLIMB RATE" />
-                        <TextBlock Style="{StaticResource FieldValue}"
-                                   Text="{Binding VerticalVelocity, StringFormat={}{0:F1} m/s, FallbackValue=—}" />
+                        <TextBlock Style="{StaticResource FieldValue}">
+                            <TextBlock.Text>
+                                <MultiBinding Converter="{StaticResource UnitValue}" ConverterParameter="ClimbRate" FallbackValue="—">
+                                    <Binding Path="VerticalVelocity" />
+                                    <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                                </MultiBinding>
+                            </TextBlock.Text>
+                        </TextBlock>
 
                         <TextBlock Style="{StaticResource FieldLabel}" Text="GROUND SPEED" />
-                        <TextBlock Style="{StaticResource FieldValue}"
-                                   Text="{Binding HorizontalVelocity, StringFormat={}{0:F1} m/s, FallbackValue=—}" />
+                        <TextBlock Style="{StaticResource FieldValue}">
+                            <TextBlock.Text>
+                                <MultiBinding Converter="{StaticResource UnitValue}" ConverterParameter="GroundSpeed" FallbackValue="—">
+                                    <Binding Path="HorizontalVelocity" />
+                                    <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                                </MultiBinding>
+                            </TextBlock.Text>
+                        </TextBlock>
 
                         <TextBlock Style="{StaticResource FieldLabel}" Text="TEMPERATURE" />
-                        <TextBlock Style="{StaticResource FieldValue}"
-                                   Text="{Binding TemperatureCelsius, StringFormat={}{0:F1} °C, FallbackValue=—}" />
+                        <TextBlock Style="{StaticResource FieldValue}">
+                            <TextBlock.Text>
+                                <MultiBinding Converter="{StaticResource UnitValue}" ConverterParameter="Temperature" FallbackValue="—">
+                                    <Binding Path="TemperatureCelsius" />
+                                    <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                                </MultiBinding>
+                            </TextBlock.Text>
+                        </TextBlock>
 
                         <TextBlock Style="{StaticResource FieldLabel}" Text="HUMIDITY" />
                         <TextBlock Style="{StaticResource FieldValue}"
-                                   Text="{Binding RelativeHumidity, StringFormat={}{0:F1} %, FallbackValue=—}" />
+                                   Text="{Binding RelativeHumidity, StringFormat={}{0:F1} %, FallbackValue=—, TargetNullValue=—}" />
 
                         <TextBlock Style="{StaticResource FieldLabel}" Text="SATELLITES" />
                         <TextBlock Style="{StaticResource FieldValue}" Text="{Binding SatelliteCount, FallbackValue=—}" />
 
                         <TextBlock Style="{StaticResource FieldLabel}" Text="BATTERY" />
                         <TextBlock Style="{StaticResource FieldValue}"
-                                   Text="{Binding BatteryVolts, StringFormat={}{0:F2} V, FallbackValue=—}" />
+                                   Text="{Binding BatteryVolts, StringFormat={}{0:F2} V, FallbackValue=—, TargetNullValue=—}" />
 
                         <TextBlock Style="{StaticResource FieldLabel}" Text="SUBTYPE" />
                         <TextBlock Style="{StaticResource FieldValue}" Text="{Binding Subtype, FallbackValue=—}" />
@@ -119,7 +168,24 @@
                             <DataGridTextColumn Header="Serial" Binding="{Binding SerialNumber}" Width="110" />
                             <DataGridTextColumn Header="Frames" Binding="{Binding FrameCount}" Width="60" />
                             <DataGridTextColumn Header="Rate" Binding="{Binding FrameRate}" Width="70" />
-                            <DataGridTextColumn Header="Alt (m)" Binding="{Binding Latest.AltitudeMeters, StringFormat=N0}" Width="70" />
+                            <DataGridTextColumn Header="{Binding Source={x:Static services:DisplayPreferences.Current}, Path=AltitudeUnit}" HeaderStringFormat="Alt ({0})" Width="70">
+                                <DataGridTextColumn.Binding>
+                                    <MultiBinding Converter="{StaticResource UnitValue}" ConverterParameter="Altitude:bare">
+                                        <Binding Path="Latest.AltitudeMeters" />
+                                        <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                                    </MultiBinding>
+                                </DataGridTextColumn.Binding>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="From station" Width="190">
+                                <DataGridTextColumn.Binding>
+                                    <MultiBinding Converter="{StaticResource LookAngles}" ConverterParameter="">
+                                        <Binding Path="Latest.Latitude" />
+                                        <Binding Path="Latest.Longitude" />
+                                        <Binding Path="Latest.AltitudeMeters" />
+                                        <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                                    </MultiBinding>
+                                </DataGridTextColumn.Binding>
+                            </DataGridTextColumn>
                             <DataGridTextColumn Header="Restarts" Binding="{Binding RestartCount}" Width="65" />
                             <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="*" />
                         </DataGrid.Columns>
@@ -134,13 +200,71 @@
                         <DataGridTextColumn Header="Time (UTC)" Binding="{Binding Timestamp, StringFormat=HH:mm:ss}" Width="75" />
                         <DataGridTextColumn Header="Lat" Binding="{Binding Latitude, StringFormat=F5}" Width="75" />
                         <DataGridTextColumn Header="Lon" Binding="{Binding Longitude, StringFormat=F5}" Width="75" />
-                        <DataGridTextColumn Header="Alt (m)" Binding="{Binding AltitudeMeters, StringFormat=N0}" Width="70" />
-                        <DataGridTextColumn Header="Climb" Binding="{Binding VerticalVelocity, StringFormat=F1}" Width="55" />
-                        <DataGridTextColumn Header="Speed" Binding="{Binding HorizontalVelocity, StringFormat=F1}" Width="55" />
+                        <DataGridTextColumn Header="{Binding Source={x:Static services:DisplayPreferences.Current}, Path=AltitudeUnit}" HeaderStringFormat="Alt ({0})" Width="70">
+                            <DataGridTextColumn.Binding>
+                                <MultiBinding Converter="{StaticResource UnitValue}" ConverterParameter="Altitude:bare">
+                                    <Binding Path="AltitudeMeters" />
+                                    <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                                </MultiBinding>
+                            </DataGridTextColumn.Binding>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Header="{Binding Source={x:Static services:DisplayPreferences.Current}, Path=ClimbUnit}" HeaderStringFormat="Climb ({0})" Width="100">
+                            <DataGridTextColumn.Binding>
+                                <MultiBinding Converter="{StaticResource UnitValue}" ConverterParameter="ClimbRate:bare">
+                                    <Binding Path="VerticalVelocity" />
+                                    <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                                </MultiBinding>
+                            </DataGridTextColumn.Binding>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Header="{Binding Source={x:Static services:DisplayPreferences.Current}, Path=SpeedUnit}" HeaderStringFormat="Speed ({0})" Width="80">
+                            <DataGridTextColumn.Binding>
+                                <MultiBinding Converter="{StaticResource UnitValue}" ConverterParameter="GroundSpeed:bare">
+                                    <Binding Path="HorizontalVelocity" />
+                                    <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                                </MultiBinding>
+                            </DataGridTextColumn.Binding>
+                        </DataGridTextColumn>
                         <DataGridTextColumn Header="Hdg" Binding="{Binding Heading, StringFormat=F0}" Width="45" />
-                        <DataGridTextColumn Header="Temp" Binding="{Binding TemperatureCelsius, StringFormat=F1}" Width="55" />
+                        <DataGridTextColumn Header="{Binding Source={x:Static services:DisplayPreferences.Current}, Path=TemperatureUnit}" HeaderStringFormat="Temp ({0})" Width="70">
+                            <DataGridTextColumn.Binding>
+                                <MultiBinding Converter="{StaticResource UnitValue}" ConverterParameter="Temperature:bare">
+                                    <Binding Path="TemperatureCelsius" />
+                                    <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                                </MultiBinding>
+                            </DataGridTextColumn.Binding>
+                        </DataGridTextColumn>
                         <DataGridTextColumn Header="RH" Binding="{Binding RelativeHumidity, StringFormat=F0}" Width="45" />
                         <DataGridTextColumn Header="Sats" Binding="{Binding SatelliteCount}" Width="40" />
+                        <DataGridTextColumn Header="Az" Width="45">
+                            <DataGridTextColumn.Binding>
+                                <MultiBinding Converter="{StaticResource LookAngles}" ConverterParameter="az">
+                                    <Binding Path="Latitude" />
+                                    <Binding Path="Longitude" />
+                                    <Binding Path="AltitudeMeters" />
+                                    <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                                </MultiBinding>
+                            </DataGridTextColumn.Binding>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Header="El" Width="45">
+                            <DataGridTextColumn.Binding>
+                                <MultiBinding Converter="{StaticResource LookAngles}" ConverterParameter="el">
+                                    <Binding Path="Latitude" />
+                                    <Binding Path="Longitude" />
+                                    <Binding Path="AltitudeMeters" />
+                                    <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                                </MultiBinding>
+                            </DataGridTextColumn.Binding>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Header="{Binding Source={x:Static services:DisplayPreferences.Current}, Path=DistanceUnit}" HeaderStringFormat="Dist ({0})" Width="70">
+                            <DataGridTextColumn.Binding>
+                                <MultiBinding Converter="{StaticResource LookAngles}" ConverterParameter="dist">
+                                    <Binding Path="Latitude" />
+                                    <Binding Path="Longitude" />
+                                    <Binding Path="AltitudeMeters" />
+                                    <Binding Source="{x:Static services:DisplayPreferences.Current}" Path="Revision" />
+                                </MultiBinding>
+                            </DataGridTextColumn.Binding>
+                        </DataGridTextColumn>
                     </DataGrid.Columns>
                 </DataGrid>
 

@@ -123,6 +123,17 @@ public class RadioDeviceCapabilitiesTests
         Assert.Equal(2_048_000, capabilities.MaxSampleRate);
     }
 
+    [Theory]
+    [InlineData("HackRF", 2_000_000)]
+    [InlineData("HackRF One", 2_000_000)]
+    [InlineData("RSPdx", 0)]
+    [InlineData("R820T", 0)]
+    public void HackRF_HasAMinimumUsableSampleRate(string hardwareKey, double expected)
+    {
+        // At 1 MS/s a HackRF aliases badly; see RadioDeviceCapabilities.MinimumUsableSampleRateFor.
+        Assert.Equal(expected, RadioDeviceCapabilities.MinimumUsableSampleRateFor(hardwareKey));
+    }
+
     [Fact]
     public void MaxSampleRate_FallsBackToRanges()
     {

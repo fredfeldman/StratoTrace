@@ -91,6 +91,32 @@ public static class GeoMath
     }
 
     /// <summary>
+    /// Where a target appears from an observer: compass bearing, elevation above the horizon,
+    /// distance along the ground and straight-line (slant) range. Elevation allows for the Earth's
+    /// curvature, which matters at sonde distances: 100 km away the ground has dropped ~800 m.
+    /// </summary>
+    public static LookAngles GetLookAngles(
+        double observerLatitude, double observerLongitude, double observerAltitudeMeters,
+        double targetLatitude, double targetLongitude, double targetAltitudeMeters)
+    {
+        var ground = DistanceMeters(observerLatitude, observerLongitude, targetLatitude, targetLongitude);
+        var azimuth = BearingDegrees(observerLatitude, observerLongitude, targetLatitude, targetLongitude);
+
+        // Both points on a sphere, in the plane through them and the Earth's centre.
+        var centralAngle = ground / EarthRadiusMeters;
+        var observerRadius = EarthRadiusMeters + observerAltitudeMeters;
+        var targetRadius = EarthRadiusMeters + targetAltitudeMeters;
+
+        var along = targetRadius * Math.Sin(centralAngle);
+        var up = (targetRadius * Math.Cos(centralAngle)) - observerRadius;
+
+        var elevation = Math.Atan2(up, along) * 180.0 / Math.PI;
+        var slant = Math.Sqrt((along * along) + (up * up));
+
+        return new LookAngles(azimuth, elevation, ground, slant);
+    }
+
+    /// <summary>
     /// Ratio of air density at an altitude to sea level, from the ISA troposphere/stratosphere
     /// model. A parachute's descent rate scales with the inverse square root of this.
     /// </summary>
@@ -107,3 +133,7 @@ public static class GeoMath
         return atTropopause * Math.Exp(-(altitudeMeters - 11_000) / 6_341.6);
     }
 }
+
+/// <summary>A target as seen from an observer; see <see cref="GeoMath.GetLookAngles"/>.</summary>
+public readonly record struct LookAngles(
+    double AzimuthDegrees, double ElevationDegrees, double GroundDistanceMeters, double SlantRangeMeters);

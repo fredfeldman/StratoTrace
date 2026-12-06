@@ -420,6 +420,7 @@ public sealed class SoapyRadioDevice : IRadioDevice
             OverallGainRange = new ValueRange(overallGain.Minimum, overallGain.Maximum, overallGain.Step),
             SupportsAutomaticGain = SoapyNative.HasGainMode(device, SoapyDirection.Rx, RxChannel),
             SupportsDcOffsetCorrection = SoapyNative.HasDcOffsetMode(device, SoapyDirection.Rx, RxChannel),
+            MinimumUsableSampleRate = RadioDeviceCapabilities.MinimumUsableSampleRateFor(hardwareKey),
         };
     }
 }

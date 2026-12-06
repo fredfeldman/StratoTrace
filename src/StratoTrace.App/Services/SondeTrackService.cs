@@ -24,6 +24,13 @@ public sealed class SondeTrackService
     /// <summary>Raised the first time a serial is seen.</summary>
     public event EventHandler<FlightTrack>? TrackAdded;
 
+    /// <summary>
+    /// Raised once flights saved by an earlier session have been loaded. They do not raise
+    /// <see cref="TrackAdded"/> or <see cref="TrackUpdated"/>: nothing new was received, so the
+    /// session log and uploaders must not see them again.
+    /// </summary>
+    public event EventHandler<IReadOnlyList<FlightTrack>>? TracksRestored;
+
     public IReadOnlyCollection<FlightTrack> Tracks => [.. _tracks.Values];
 
     public FlightTrack? Find(string serialNumber) =>
@@ -54,6 +61,40 @@ public sealed class SondeTrackService
         {
             TrackUpdated?.Invoke(this, new TrackUpdatedEventArgs(track, telemetry));
         }
+    }
+
+    /// <summary>
+    /// Adds flights from earlier sessions, one per serial. A serial already heard in this session
+    /// is left alone, so a reload can never rewind a live flight.
+    /// </summary>
+    public IReadOnlyList<FlightTrack> Restore(IEnumerable<SondeTelemetry> frames)
+    {
+        ArgumentNullException.ThrowIfNull(frames);
+
+        var restored = new List<FlightTrack>();
+        foreach (var flight in frames
+                     .Where(frame => frame.HasValidPosition)
+                     .GroupBy(frame => frame.SerialNumber, StringComparer.OrdinalIgnoreCase))
+        {
+            var ordered = flight.OrderBy(frame => frame.Timestamp).ToList();
+            var track = new FlightTrack(ordered[0].SerialNumber, ordered[^1].Type);
+            foreach (var frame in ordered)
+            {
+                track.Add(frame);
+            }
+
+            if (track.PointCount > 0 && _tracks.TryAdd(track.SerialNumber, track))
+            {
+                restored.Add(track);
+            }
+        }
+
+        if (restored.Count > 0)
+        {
+            TracksRestored?.Invoke(this, restored);
+        }
+
+        return restored;
     }
 
     public void Clear() => _tracks.Clear();

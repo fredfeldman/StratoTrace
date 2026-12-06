@@ -23,9 +23,19 @@
                 <TextBox Grid.Column="1" Text="{Binding ReceiverLatitude, UpdateSourceTrigger=LostFocus}" />
                 <Label Grid.Row="1" Content="Receiver longitude" Padding="0,4" />
                 <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ReceiverLongitude, UpdateSourceTrigger=LostFocus}" />
-                <Label Grid.Row="2" Content="Receiver altitude (m)" Padding="0,4" />
-                <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding ReceiverAltitudeMeters, UpdateSourceTrigger=LostFocus}" />
+                <Label Grid.Row="2" Padding="0,4">
+                    <TextBlock Text="{Binding AltitudeUnit, StringFormat=Receiver altitude ({0})}" />
+                </Label>
+                <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding ReceiverAltitudeDisplay, UpdateSourceTrigger=LostFocus}" />
             </Grid>
+            <TextBlock TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left" Margin="0,4,0,0" Foreground="DimGray"
+                       Text="Azimuth, elevation and distance to each sonde are measured from this position." />
+
+            <TextBlock Text="Display" FontWeight="SemiBold" Margin="0,20,0,6" />
+            <StackPanel Orientation="Horizontal">
+                <Label Content="Units" Padding="0,4" Width="150" />
+                <ComboBox Width="120" ItemsSource="{Binding UnitSystems}" SelectedItem="{Binding UnitSystem}" />
+            </StackPanel>
 
             <TextBlock Text="SondeHub" FontWeight="SemiBold" Margin="0,20,0,6" />
             <CheckBox Content="Upload decoded sondes to SondeHub (tracker.sondehub.org)"
