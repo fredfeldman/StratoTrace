@@ -4,20 +4,26 @@ A Windows app for receiving, decoding and tracking weather-balloon radiosondes.
 
 StratoTrace drives an SDR through SoapySDR and scans the 400–406 MHz band for sondes. It works out each sonde's type and decodes several at once. As each flight goes up, it plots the track on a map and predicts where the sonde will land.
 
+**Using StratoTrace?** See the [User Manual](UserManual.md) for installing it, every part of the window, and how to get good reception. This README is about building it from source.
+
 ## Features
 
-- **Radio:** works with HackRF, SDRplay (RSPdx-R2), BladeRF or AirSpy through SoapySDR. It shows a live spectrum and waterfall and has controls for gain, antenna and bias-T. You can record IQ or replay a capture.
+- **Radio:** works with HackRF, SDRplay (RSPdx and others), RTL-SDR, BladeRF or Airspy through SoapySDR. It shows a live spectrum and waterfall with the frequency and level under the mouse, and has controls for gain, antenna, frequency correction and bias-T. Radios without DC offset correction (such as the HackRF) get a software DC blocker, so the centre frequency has no spike. You can record IQ or replay a capture.
 - **Find sondes:** scans the band, finds carriers, and classifies each one with rs1729's `dft_detect` before decoding it.
 - **Multi-decode:** splits one wideband IQ stream into several narrowband channels. Each channel feeds its own rs1729 decoder, run as a separate process.
-- **Supported sondes:** RS41, RS92, DFM-09/17, M10/M20, iMet-54, Meisei, LMS6, MP3-H1 and MTS01.
-- **Map:** a live track and a landing prediction, plus Follow mode, which switches to whichever flight is newest. The trace marks each position where a frame was received, so gaps in reception show. Flights are reloaded from their logs when the app restarts. You can pick any flight, or show every flight at once, each in its own colour.
-- **Sonde catalogue:** a SQLite database of every sonde heard, with known frequencies imported from SondeHub launch sites.
-- **Rotator:** antenna rotator control over Hamlib `rotctld` or Easycomm.
+- **Supported sondes:** RS41, RS92, DFM-09/17, M10/M20, iMet-54, Meisei iMS-100/RS-11G and LMS6. RS41s are decoded with soft-decision error repair (`--ecc3`), which recovers about three times as many frames near the limit of reception.
+- **Map:** a live track and a landing prediction, plus Follow mode, which moves to a flight still being received when the current one lands or goes quiet. The trace marks each position where a frame was received, so gaps in reception show. Flights are reloaded from their logs when the app restarts. You can pick any flight, or show every flight at once, each in its own colour.
+- **Sonde catalogue:** a SQLite database of every sonde heard live, searchable, with one-click retuning, plus a built-in list of common sonde frequencies by region.
+- **Rotator (library only):** `StratoTrace.Rotator` has clients for Hamlib `rotctld` and Easycomm, but the app has no rotator controls yet.
 - **Simulator:** shows what each sonde type's signal looks like on the spectrum and waterfall, one type alone or all ten side by side, with no radio attached. On the Radio tab, pick a type and click **Simulate**. Each signal uses its type's real symbol rate, line coding and sync header; deviations are typical values. Like replays, simulated sondes are never saved or uploaded.
-- **Export:** flights to CSV, KML or GPX.
-- **SondeHub upload:** live frames go to [SondeHub](https://tracker.sondehub.org) in gzipped batches every 15 s, and your station can appear on its map. You turn it on in Settings with your callsign. Replayed recordings, encrypted sondes and frames without a fix are never sent. SondeHub blocks new software until it has checked sample data, so uploads start in test mode: SondeHub checks the data but doesn't store it. Each batch is also saved to `%LOCALAPPDATA%\StratoTrace\sondehub` so you can send it in for approval.
+- **Export:** flights to KML or GPX from the Map tab. Every live frame is also logged to a CSV file per flight.
+- **SondeHub upload:** live frames go to [SondeHub](https://tracker.sondehub.org) in gzipped batches every 15 s, and your station can appear on its map. You turn it on in Settings with your callsign. Replays, simulated sondes, encrypted sondes and frames without a fix are never sent. SondeHub blocks new software until it has checked sample data, so uploads start in test mode: SondeHub checks the data but doesn't store it. Each batch is also saved to `%LOCALAPPDATA%\StratoTrace\sondehub` so you can send it in for approval.
 
-## Requirements
+## Installing
+
+Download `StratoTrace-<version>-Setup.exe` and run it. The installer includes the .NET runtime and the decoders; you also need [PothosSDR](https://downloads.myriadrf.org/builds/PothosSDR/) (or another SoapySDR install) to open a radio, and SDRplay's API for SDRplay radios. See [Installing](UserManual.md#2-installing) in the User Manual.
+
+## Requirements for building
 
 - Windows 10/11 x64
 - [.NET 10 SDK](https://dotnet.microsoft.com/download)
@@ -86,7 +92,7 @@ src/
   StratoTrace.Sdr        SoapySDR P/Invoke, device registry, IQ replay and recording, WAV reader
   StratoTrace.Dsp        NCO + decimating FIR channel extractor, FFT, carrier detection, FM demod
   StratoTrace.Decoders   decoder process host, JSON parser, dft_detect classifier
-  StratoTrace.Data       EF Core SQLite catalogue, SondeHub site import
+  StratoTrace.Data       EF Core SQLite catalogue, SondeHub upload, SondeHub site import (not yet used by the app)
   StratoTrace.Mapping    placeholder (the map currently lives in StratoTrace.App)
   StratoTrace.Export     CSV / KML / GPX writers
   StratoTrace.Rotator    rotctld and Easycomm clients
@@ -95,14 +101,14 @@ installer/               Inno Setup script and build-installer.ps1
 native/                  decoder build script and stream-read patch (binaries are git-ignored)
 ```
 
-`StratoTracePlan.md` is the design document.
+`StratoTracePlan.md` is the design document. `UserManual.md` is the user guide.
 
 ## Data locations
 
 | What | Where |
 |---|---|
 | Settings, sonde database, logs | `%LOCALAPPDATA%\StratoTrace` |
-| IQ captures, flight logs | `Documents\StratoTrace` |
+| IQ captures, flight logs | `Documents\StratoTrace` (`captures`, `flights`) |
 
 Earlier versions were called RadioSonde. On first start, StratoTrace moves the old `RadioSonde` folders to these locations.
 

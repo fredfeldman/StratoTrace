@@ -1,0 +1,391 @@
+# StratoTrace User Manual
+
+Version 1.0.0
+
+StratoTrace receives weather-balloon radiosondes with a software-defined radio (SDR), decodes their telemetry, and tracks each flight on a map. It can decode several sondes at once, predicts where each one will land, keeps a catalogue of every sonde it has heard, and can share what it receives with [SondeHub](https://tracker.sondehub.org).
+
+This manual covers installing StratoTrace, each part of the window, and how to get the best reception. To build StratoTrace from source, see the [README](README.md).
+
+## Contents
+
+1. [What you need](#1-what-you-need)
+2. [Installing](#2-installing)
+3. [Quick start](#3-quick-start)
+4. [Trying it without a radio](#4-trying-it-without-a-radio)
+5. [The main window](#5-the-main-window)
+6. [Radio tab](#6-radio-tab)
+7. [Decode tab](#7-decode-tab)
+8. [Map tab](#8-map-tab)
+9. [Sondes tab](#9-sondes-tab)
+10. [Settings tab](#10-settings-tab)
+11. [Getting good reception](#11-getting-good-reception)
+12. [Supported sondes](#12-supported-sondes)
+13. [Files and folders](#13-files-and-folders)
+14. [Troubleshooting](#14-troubleshooting)
+15. [Licence](#15-licence)
+
+---
+
+## 1. What you need
+
+- **A Windows 10 or 11 PC (64-bit).**
+- **An SDR** that SoapySDR supports, such as a HackRF One, an SDRplay RSP (RSPdx, RSP1A and others), an RTL-SDR, an Airspy or a BladeRF.
+- **An antenna for 400–406 MHz.** A simple vertical or a discone works. A sonde high in the sky can be heard 200–300 km away with a good antenna.
+- **SoapySDR,** which StratoTrace uses to talk to the radio. The easiest way to get it is [PothosSDR](https://downloads.myriadrf.org/builds/PothosSDR/), which includes SoapySDR and drivers for most radios. Some other SDR programs install their own copy of SoapySDR, and StratoTrace can use that too.
+- **For SDRplay radios,** SDRplay's own API from [sdrplay.com](https://www.sdrplay.com), as well as SoapySDR.
+
+You don't need .NET: the installer includes everything StratoTrace runs on.
+
+## 2. Installing
+
+1. Install PothosSDR (or another SoapySDR) and, for SDRplay radios, the SDRplay API.
+2. Run `StratoTrace-1.0.0-Setup.exe`.
+3. Accept the licence (GPL-3.0), read the notes page, and choose where to install. The default is `C:\Program Files\StratoTrace`.
+4. Optionally tick **Create a desktop shortcut**, then finish. StratoTrace can start straight away.
+
+The installer adds StratoTrace and a **Licences** shortcut to the Start menu.
+
+**Where StratoTrace looks for SoapySDR.** It checks, in order: the `STRATOTRACE_SOAPY_DIR` environment variable, the `bin` folder under `SOAPY_SDR_ROOT`, a `native\soapysdr\bin` folder inside the install folder, `C:\Program Files\PothosSDR\bin`, and a SkyRoof install in `C:\Program Files\Afreet\SkyRoof`. If SoapySDR is somewhere else, set `STRATOTRACE_SOAPY_DIR` to the folder that holds `SoapySDR.dll`.
+
+**Upgrading.** Run the newer installer over the old one. Your settings, sonde history, flights and recordings are kept.
+
+**Uninstalling.** Use **Settings → Apps** in Windows. Your data stays in your user folders (see [Files and folders](#13-files-and-folders)); delete those folders yourself if you want it gone.
+
+## 3. Quick start
+
+Receiving your first sonde:
+
+1. Connect the radio and start StratoTrace.
+2. Go to **Settings** and enter your station's latitude, longitude and altitude. This is what azimuth, elevation and distance are measured from.
+3. On the **Radio** tab, choose your radio under **Device** and click **Start**. The spectrum and waterfall start moving.
+4. Set **Frequency (MHz)** to the middle of the range where sondes are launched near you, for example `403.0` or `404.5`, and press Tab.
+5. Set the gain by hand: untick **AGC** and raise **Gain** until the noise floor on the spectrum lifts by a few dB. See [Getting good reception](#11-getting-good-reception).
+6. Wait for a sonde to appear: a narrow signal that shows on the waterfall as a steady line or a series of short bursts about one second apart.
+7. Click **Find sondes in window**. After about two seconds, the list on the right shows what it found.
+8. Click **Decode** under a candidate. StratoTrace identifies the sonde type and starts a decoder.
+9. Go to the **Decode** tab to see the telemetry, and the **Map** tab to see the track.
+
+If you know the sonde's frequency, you can skip steps 7–8: on the **Decode** tab, pick the type, type the frequency and click **Add decoder**.
+
+## 4. Trying it without a radio
+
+**Replay a recording.** Click **Replay capture...** on the Radio tab and choose an IQ recording. The source download includes a real RS41 recording, `radiosonde.2022-02-15T13_23_20_419.wav`, at 405.81 MHz. Click **Find sondes in window**, then **Decode**, and the sonde appears on the Decode and Map tabs.
+
+**Use the simulator.** Pick a sonde type in the box next to **Simulate**, or **All types**, and click **Simulate**. StratoTrace makes up sonde signals in receiver noise, so you can see what each type looks like on the spectrum and waterfall. Each simulated signal has its type's real symbol rate, line coding and sync header, and is labelled on the spectrum. The data inside is random, so simulated signals show what a type looks like but don't decode into telemetry.
+
+Sondes from a replay or the simulator are never saved to your history or sent to SondeHub. While you replay, the Map tab marks the flight **(replay, not saved)**.
+
+## 5. The main window
+
+The window has five tabs:
+
+| Tab | What it is for |
+|---|---|
+| **Radio** | Choose and control the radio, watch the spectrum and waterfall, find sondes, record and replay IQ, simulate. |
+| **Decode** | Run decoders and see each sonde's telemetry. |
+| **Map** | Each flight's track, its altitude profile, and the landing prediction. |
+| **Sondes** | Every sonde ever heard, and a list of common sonde frequencies. |
+| **Settings** | Your station's position, display units and SondeHub uploading. |
+
+The status bar along the bottom shows what the app is doing. Each tab also has its own status line at the bottom.
+
+StratoTrace remembers your radio, frequency, sample rate, antenna, gain, map options and settings between sessions.
+
+## 6. Radio tab
+
+### Choosing the radio
+
+- **Device:** the radios SoapySDR can see. Click **Refresh** after plugging a radio in.
+- **Start / Stop:** open the radio and start or stop receiving. You can't change the device or sample rate while receiving.
+- The line under the plots describes the open radio and its settings. The line below that shows the tab's status.
+
+### Tuning
+
+- **Frequency (MHz):** the centre of the window the radio receives. Type a value and press Tab or click elsewhere to apply it. You can retune while receiving.
+- **Sample rate:** how wide the window is. At 2 MS/s you see 2 MHz, for example 403.0–405.0 MHz around 404.0. A wider window covers more sondes at once but uses more CPU. Only rates your radio supports are offered. The HackRF needs at least 2 MS/s, so lower rates aren't offered for it.
+- **Antenna:** the radio's antenna input, for radios with more than one.
+- **PPM:** frequency correction for the radio's crystal, in parts per million. If sondes consistently appear a little off the frequencies you expect, set this to compensate. Most modern radios need 0.
+- **AGC:** automatic gain control. It's greyed out for radios without it.
+- **Gain (dB):** manual gain, used when AGC is off. The range depends on the radio; on a HackRF it covers the LNA, VGA and amplifier stages together.
+- **Bias-T:** sends DC power up the antenna cable to power a mast-head preamplifier. Only turn this on if you have a preamplifier that needs it. On some radios it can damage equipment that isn't expecting it.
+
+### Spectrum and waterfall
+
+The upper plot is the **spectrum**: signal strength (dBFS) across the window. The lower plot is the **waterfall**: the same spectrum over time, newest at the top, with brighter colours for stronger signals. The axis along the bottom is in MHz.
+
+**Reading a frequency.** Move the mouse over either plot. A dashed line follows the mouse on both plots, and a label shows the frequency under it. On the spectrum the label also shows the signal level.
+
+**What sondes look like.** Most sondes send one frame per second. On the waterfall that's a narrow trace, usually 5–15 kHz wide, either continuous or broken into regular bursts. Each type has its own shape; the simulator shows them side by side.
+
+**The centre spike.** Radios such as the HackRF have no built-in correction for a DC offset, which shows as a spike at the exact centre frequency. StratoTrace removes it in software for those radios. It also avoids putting a sonde on the exact centre: when you tune to a sonde from a candidate or the Sondes tab, the radio is tuned a little to one side so the sonde sits clear of the middle.
+
+### Finding sondes
+
+The panel on the right finds sondes for you.
+
+- **Find sondes in window:** averages about two seconds of spectrum across the current window and lists the signals above the noise. Sondes use two-tone frequency-shift keying (FSK), so signals that show a matching pair of tones are listed first.
+- **Band (from – to MHz) and Sweep band:** retune the radio step by step across the band, 400–406 MHz by default, and list everything found. Sweeping interrupts reception, so it's only available while no decoders are running.
+- **Cancel sweep:** stop a sweep part-way through.
+- **Decode all candidates:** identify and decode every candidate inside the current window at once.
+
+Each candidate in the list has two buttons:
+
+- **Decode:** identify the sonde type and start a decoder for it, without retuning. Other decoders keep running.
+- **Tune here:** retune the radio so the candidate is in the window, and set up the Decode tab with its frequency and type. Retuning moves the window, so decoders whose sondes fall outside it lose them.
+
+**How identification works.** Before decoding, StratoTrace records a few seconds of the signal and runs it through `dft_detect`, which recognises each type by its sync pattern. If it can't identify the signal, the status line says so; you can still choose a type yourself on the Decode tab.
+
+### Recording IQ
+
+The box above the plots records exactly what the radio receives, so you can replay it later.
+
+- **● Record IQ:** start recording. Only available while receiving.
+- **■ Stop:** stop recording. The status shows the file name and the number of samples.
+- **Note:** optional text saved with the recording, for example the place or the sonde.
+- **Open folder:** open the recordings folder, `Documents\StratoTrace\captures`.
+
+Recordings are saved as raw 32-bit float IQ (`.cf32`) named by date, time, frequency and sample rate, for example `20261206-143000_404.000MHz_2000ksps.cf32`. Next to each one, a `.json` file records the frequency, sample rate, radio, antenna and note. Recordings grow quickly: about 16 MB per second at 2 MS/s.
+
+### Replaying a recording
+
+- **Replay capture...:** play back a `.wav` or `.cf32` recording as if it were the radio. A `.cf32` file has no frequency or sample rate of its own, so it needs its `.json` file next to it; a `.wav` file carries them in its header.
+- **Open IQ Wave...:** play back a stereo IQ `.wav` file, such as one recorded by another SDR program.
+
+During a replay, everything works as with a real radio, except that nothing is saved or uploaded.
+
+### Simulating
+
+- **Simulation type box:** **All types** (one sonde of each type, spread across the window) or a single type. Hover over the box to see a description of the chosen type's signal.
+- **Simulate:** start the simulator in place of the radio. Each signal is labelled with its type on the spectrum.
+
+The simulated sondes stay on fixed frequencies; retuning moves the window over them, as with a real radio. To change the sample rate, stop and start the simulator again.
+
+## 7. Decode tab
+
+### Starting and stopping decoders
+
+- **Sonde type:** the type to decode. Only types whose decoder is installed are listed.
+- **Frequency (MHz):** the sonde's frequency.
+- **Use radio centre:** copy the radio's centre frequency.
+- **Add decoder:** start a decoder for this type and frequency, alongside any already running.
+- **Stop selected:** stop the decoder selected in the Active decoders list.
+- **Stop all:** stop every decoder.
+
+The radio must be running first, and the frequency must be inside the radio's window. StratoTrace runs up to half as many decoders as your PC has processor cores, between 2 and 8. It won't start a second decoder on a frequency that already has one.
+
+### Active decoders
+
+Each running decoder has a row:
+
+| Column | Meaning |
+|---|---|
+| Type, Frequency | What it decodes and where. |
+| Serial | The sonde's serial number, once a frame is decoded. |
+| Frames | Frames decoded so far. |
+| Rate | Frames per minute since the decoder started. About 60 means every frame is getting through. |
+| Alt | The latest altitude. |
+| From station | Azimuth, elevation and distance from your station. |
+| Restarts | How often the decoder program has been restarted after stopping unexpectedly. |
+| Status | What the decoder is doing. |
+
+### Latest frame
+
+The panel on the left shows the newest frame from the decoder selected in the Active decoders list:
+
+- serial and subtype;
+- altitude, position (latitude and longitude), climb rate and ground speed;
+- azimuth, elevation and distance from your station;
+- temperature and humidity, where the sonde reports them;
+- the number of GPS satellites and the battery voltage.
+
+Values the sonde doesn't send show **—**.
+
+### Frames and decoder output
+
+- **The frames table** lists the decoded frames: frame number, time (UTC), position, altitude, climb, speed, heading, temperature, humidity, satellites, and azimuth, elevation and distance from your station.
+- **Decoder output** shows the decoders' own messages. It's useful when something isn't decoding.
+
+## 8. Map tab
+
+The map shows OpenStreetMap, which needs an internet connection.
+
+### Controls
+
+- **Flight:** the flight the summary, altitude plot and prediction describe. Flights reloaded from earlier sessions show the date they were first heard. A flight from a replay is marked **(replay, not saved)**.
+- **All flights:** draw every flight, each in its own colour, instead of only the selected one.
+- **Follow:** when the selected flight lands or hasn't been heard for 2 minutes, switch to the next flight that is still being received.
+- **Show track:** draw the flight's path.
+- **Received frames:** mark each position where a frame was received. Gaps in the dots show where reception dropped out.
+- **Predict landing:** calculate and draw the predicted descent and landing spot.
+- **Zoom to flight:** fit the selected flight on the map.
+- **Clear:** remove all flights from the map. The flight logs stay on disk, but flights from before you cleared aren't reloaded when you restart.
+- **Export KML:** save the selected flight for Google Earth.
+- **Export GPX:** save the selected flight as a GPX track for mapping and GPS apps.
+
+The flight's phase (Ascent, Burst, Descent or Landed) is shown at the end of the controls.
+
+### Summary and altitude plot
+
+- **The summary line** gives the serial, altitude, climb rate, number of points, burst altitude once the balloon has burst, and azimuth, elevation and distance from your station. If the flight hasn't been heard recently, it says when it was last heard.
+- **The prediction line** gives the predicted landing spot and its distance and bearing from your station.
+- **The altitude plot** under the map shows altitude over time for the selected flight.
+
+### How the landing prediction works
+
+StratoTrace predicts the landing without any weather forecast or internet connection. On the way up, the sonde measures the wind at every altitude it passes through; StratoTrace uses those winds to work out how far the sonde will drift as it falls back down.
+
+- **After burst,** it uses the sonde's own measured descent rate.
+- **Before burst,** the prediction is hypothetical. It continues the climb to an assumed 32,000 m burst and then assumes a parachute descent of 5.5 m/s at sea level, faster in the thinner air higher up. The prediction line says "If it bursts at ..." to show this.
+- **The landing is worked out for sea level.** Over high ground the sonde lands sooner and closer to the track than predicted.
+
+The prediction gets better as the flight goes on. Near the end of the descent it's usually within a few kilometres.
+
+### Flights after a restart
+
+Every frame decoded from a live radio is logged, and the map reloads those flights when StratoTrace starts. This means a flight you were tracking is still on the map after you restart. A sonde heard in several sessions is joined into one flight.
+
+## 9. Sondes tab
+
+### The sonde catalogue
+
+The left side lists every sonde StratoTrace has decoded from a live radio, newest first. For each sonde it shows the serial, type, frequency, when it was last heard, frames received, last and highest altitude, last position, azimuth and distance from your station, and subtype.
+
+- **Search:** filter by serial number or notes.
+- **Type:** show one sonde type only.
+- **Last 24h only:** hide sondes not heard in the last day.
+- **Refresh:** reload the list.
+- **Tune to sonde:** retune the radio to the selected sonde's last frequency, and set up the Decode tab with its frequency and type. Click **Add decoder** on the Decode tab to start decoding.
+
+Sondes from replays and the simulator are never added to the catalogue.
+
+### Frequency plan
+
+The right side lists common sonde frequencies, as a starting point for where to listen:
+
+- **Europe:** every 100 kHz from 400.5 to 406.0 MHz.
+- **North America:** every 500 kHz from 400.5 to 406.0 MHz.
+- **Common:** a few frequencies used in many places.
+
+Choose a **Region** to filter the list. Select a frequency and click **Tune to channel** to retune the radio and set up the Decode tab.
+
+The list is a general guide, not your local schedule. To find out what's launched near you, look at [SondeHub's tracker](https://tracker.sondehub.org) for sondes in your area and their frequencies.
+
+## 10. Settings tab
+
+### Station
+
+- **Receiver latitude / longitude:** your station's position in decimal degrees. Use negative numbers south of the equator and west of Greenwich.
+- **Receiver altitude:** your antenna's height above sea level, in the display units.
+
+Azimuth, elevation and distance to each sonde are measured from this position. It's also your station's position on the SondeHub map, if you choose to share it.
+
+### Display
+
+- **Units:**
+  - **Metric:** m, km, km/h, m/s, °C.
+  - **Imperial:** ft, mi, mph, ft/min, °F.
+
+  Positions are always in decimal degrees. The change applies everywhere straight away.
+
+### SondeHub
+
+[SondeHub](https://tracker.sondehub.org) collects sonde telemetry from receiving stations worldwide and shows it on a live map. Your data helps chasers and other listeners follow flights.
+
+- **Upload decoded sondes to SondeHub:** turn uploading on.
+- **Callsign:** your station's name on SondeHub, usually your amateur radio callsign. It's required for uploading.
+- **Antenna:** a short description of your antenna, shown with your station.
+- **Contact e-mail (optional):** lets SondeHub contact you about your uploads.
+- **Show my station on the SondeHub map:** share your station's position from the Station settings above.
+- **Test mode:** SondeHub checks the data but doesn't store it.
+- **Open upload logs:** open the folder where each batch sent is also saved.
+
+Uploads are sent in batches every 15 seconds (every 30 seconds for DFM sondes). Frames from replays and the simulator, encrypted sondes and frames without a GPS fix are never sent.
+
+**New software needs SondeHub's approval.** SondeHub only accepts data from software it has checked. Until it has approved StratoTrace, it refuses uploads. Keep **Test mode** on, collect at least 30 minutes of upload logs for each sonde type, and send them to support@sondehub.org. Turn test mode off once SondeHub has approved StratoTrace. The status line next to **Open upload logs** shows how uploading is going, including any refusals.
+
+Data uploaded to SondeHub is shared under the CC BY-SA licence.
+
+## 11. Getting good reception
+
+A sonde you can see on the waterfall isn't always strong enough to decode. Decoders need roughly 8–10 dB of signal above the noise within the sonde's own 10 kHz or so. A trace that is only just visible on a wide waterfall is usually below that.
+
+### Gain
+
+Gain matters more than anything else you can change in the app.
+
+- **Set gain by hand.** AGC tends to react to the sonde's bursts and to strong signals elsewhere in the window, and can wipe out frames. Untick **AGC** and set **Gain** yourself.
+- **Find the right level.** Raise the gain until the noise floor on the spectrum rises by a few dB. Beyond that point, more gain only adds overload and spurious signals.
+- **HackRF One:** a low gain such as 20 dB is far too low. Start with LNA around 32–40 dB and VGA around 20–30 dB. Add the 14 dB amplifier only if there are no strong transmitters nearby.
+- **SDRplay (RSPdx and others):** turn AGC off and set the gain by hand; this works noticeably better.
+
+### Hardware
+
+- **A preamplifier (LNA) at the antenna** with a 400–406 MHz band-pass filter usually gains 5–10 dB, more than any software setting. It also stops strong signals outside the band from overloading the radio. Use **Bias-T** to power it if it's designed for that.
+- **A better or higher antenna,** with a clear view of the sky and the horizon.
+- **Shorter or lower-loss cable** between the antenna and the radio.
+
+### Tuning
+
+- **Keep the sonde inside the window,** away from the edges. Decoders can't use the outer 2.5% of the window at each side.
+- **Use a narrower window** if your PC struggles; it also reduces strong signals elsewhere in the band.
+- **Set PPM** if sondes consistently sit off their published frequency.
+
+### What the decoders do
+
+StratoTrace runs the decoders with error correction on. RS41 sondes, the most common type, also get an extra repair step that guesses the least reliable bits when ordinary correction fails. On a weak test recording this got about three times as many frames through near the limit of reception.
+
+## 12. Supported sondes
+
+| Type | Decoded | Notes |
+|---|---|---|
+| Vaisala RS41 | Yes | The most common sonde worldwide. Encrypted military RS41s (RS41-SGM) can't be decoded. |
+| Vaisala RS92 | Yes | Older Vaisala sonde. |
+| Graw DFM-09, DFM-17 | Yes | |
+| Meteomodem M10, M20 | Yes | |
+| InterMet iMet-54 | Yes | |
+| Meisei iMS-100, RS-11G | Yes | Used mainly in Japan. |
+| Lockheed Martin LMS6 (403 MHz) | Yes | Used mainly in the United States. |
+| InterMet iMet-4, Meteo-Radiy MRZ | No | Shown by the simulator only. |
+
+## 13. Files and folders
+
+| What | Where |
+|---|---|
+| Settings | `%LOCALAPPDATA%\StratoTrace\settings.json` |
+| Sonde catalogue (database) | `%LOCALAPPDATA%\StratoTrace\stratotrace.db` |
+| Program logs | `%LOCALAPPDATA%\StratoTrace\logs` |
+| SondeHub upload logs | `%LOCALAPPDATA%\StratoTrace\sondehub` |
+| Flight logs (one CSV per sonde per session) | `Documents\StratoTrace\flights` |
+| IQ recordings | `Documents\StratoTrace\captures` |
+| Exported KML and GPX | wherever you choose when exporting |
+
+To open `%LOCALAPPDATA%`, type it into the File Explorer address bar.
+
+**Flight logs** are plain CSV files with one row per frame, and open in Excel or any spreadsheet program. They're also what the map reloads flights from.
+
+**Program logs** record what StratoTrace did, including the exact decoder commands. Include the latest one when reporting a problem.
+
+## 14. Troubleshooting
+
+| Problem | What to try |
+|---|---|
+| **No devices in the Device list** | Check the radio is plugged in and works in another SDR program, then click **Refresh**. Make sure SoapySDR is installed (PothosSDR), and for SDRplay radios the SDRplay API too. If SoapySDR is installed somewhere unusual, set `STRATOTRACE_SOAPY_DIR`. |
+| **Start fails** | Another program may be using the radio; close it. Try a different sample rate. |
+| **A spike in the middle of the spectrum** | That's the radio's DC offset. StratoTrace removes it for radios without built-in correction. If it still shows, the radio's driver may be reporting that it corrects DC offset itself when it doesn't. |
+| **"Scan found no signals above the noise floor"** | No sonde may be in the air in your window. Most sites launch shortly before 00:00 and 12:00 UTC, and many launch at other times too. Try **Sweep band**, raise the gain, or check SondeHub's tracker for flights near you. |
+| **"Could not identify the signal"** | The signal may be too weak, or not a sonde. Raise the gain and try again, or pick the type yourself on the Decode tab. |
+| **"... is outside the tuned window"** | Retune so the sonde is inside the window, or use **Tune here**. |
+| **"Channel limit reached"** | Stop a decoder you don't need. |
+| **"No decoder built for ..."** | The decoder for that type isn't installed. Reinstall StratoTrace. |
+| **The sonde is visible but won't decode** | Set the gain by hand (see [Getting good reception](#11-getting-good-reception)). Check **Decoder output** on the Decode tab for messages. Check the frequency matches the signal on the waterfall, using the mouse readout. |
+| **Decoding stops when I retune** | Decoders only receive sondes inside the window. Retune back, or start new decoders for sondes in the new window. |
+| **The map is blank** | The map tiles need an internet connection. |
+| **No landing prediction** | The flight needs a few minutes of track first. Check **Predict landing** is ticked. |
+| **SondeHub refuses uploads ("This software is unknown to us")** | SondeHub hasn't approved StratoTrace yet. See [SondeHub](#sondehub). |
+| **My replay isn't in the Sondes list or on SondeHub** | That's intended: replays are decoded but never saved or uploaded. |
+
+## 15. Licence
+
+StratoTrace is Copyright (C) 2026 Fredric Feldman. It's free software: you can redistribute it and change it under the terms of the GNU General Public License, version 3 or (at your option) any later version. StratoTrace comes with NO WARRANTY. The full licence is installed in the `licenses` folder, and is in [LICENSE](LICENSE) in the source.
+
+The sonde decoders are separate programs from [rs1729/RS](https://github.com/rs1729/RS), also licensed under GPL-3.0. Their licence and complete source code are in the `licenses` folder. See [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) for every third-party component StratoTrace uses.
