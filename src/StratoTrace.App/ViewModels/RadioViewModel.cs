@@ -57,8 +57,9 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         _decoders = decoders;
         _logger = logger;
 
-        // A sonde is only a few kHz wide, so centring the radio on it is always valid.
-        tuning.TuneRequested += (_, e) => FrequencyMhz = e.FrequencyMhz;
+        // A sonde is only a few kHz wide, so centring the radio on it is valid, except on radios
+        // with a DC spike at the centre: there, park the sonde off to one side.
+        tuning.TuneRequested += (_, e) => FrequencyMhz = CenterFor(e.FrequencyMhz);
 
         // A band sweep retunes the radio, which would cut every running decoder off its sonde.
         decoders.ChannelsChanged += (_, _) =>
@@ -138,7 +139,25 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     private double _gain = 30;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsManualGain))]
     private bool _automaticGain = true;
+
+    /// <summary>False for radios without AGC (HackRF); the gain slider then always applies.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsManualGain))]
+    private bool _canUseAutomaticGain = true;
+
+    [ObservableProperty]
+    private double _maxGain = 60;
+
+    /// <summary>The slider gain is what the radio uses: AGC is off, or the radio has none.</summary>
+    public bool IsManualGain => !AutomaticGain || !CanUseAutomaticGain;
+
+    /// <summary>How far to park a sonde from the centre on radios with a DC spike, as a share of the sample rate.</summary>
+    private const double DcAvoidanceFraction = 0.2;
+
+    /// <summary>Upper bound on that offset, so a wide sample rate does not push the sonde towards the filter edge.</summary>
+    private const double MaxDcAvoidanceHz = 250_000;
 
     [ObservableProperty]
     private double _frequencyCorrectionPpm;
@@ -474,7 +493,9 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             averaged[i] = (float)(_scanAccumulator[i] / _scanFramesCollected);
         }
 
-        var candidates = _detector.Detect(averaged, device.CenterFrequency, device.SampleRate).ToList();
+        var candidates = _detector.Detect(
+            averaged, device.CenterFrequency, device.SampleRate,
+            CarrierDetector.DcExclusionFor(device.Capabilities.SupportsDcOffsetCorrection)).ToList();
 
         App.Current?.Dispatcher.InvokeAsync(() =>
         {
@@ -677,7 +698,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
     partial void OnGainChanged(double value)
     {
-        if (!AutomaticGain)
+        if (IsManualGain)
         {
             Apply(device => device.SetGain(value));
         }
@@ -690,11 +711,34 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             device.SetAutomaticGain(value);
         }
 
-        if (!value)
+        if (UsesManualGain(device, value))
         {
             device.SetGain(Gain);
         }
     });
+
+    /// <summary>
+    /// A radio without AGC must be given a gain even when the AGC box is ticked; otherwise it sits
+    /// at the driver's power-on default, which on a HackRF is far too low to hear a sonde.
+    /// </summary>
+    private static bool UsesManualGain(IRadioDevice device, bool automaticGain) =>
+        !automaticGain || !device.Capabilities.SupportsAutomaticGain;
+
+    /// <summary>
+    /// The radio centre to use for a sonde at <paramref name="sondeMhz"/>. Radios that correct
+    /// their DC offset are centred on it; others are tuned below it so the sonde sits clear of the
+    /// DC spike. Decoders extract the channel at its offset, so either way works.
+    /// </summary>
+    private double CenterFor(double sondeMhz)
+    {
+        if (_device is null || _device.Capabilities.SupportsDcOffsetCorrection)
+        {
+            return sondeMhz;
+        }
+
+        var offsetHz = Math.Min(_device.SampleRate * DcAvoidanceFraction, MaxDcAvoidanceHz);
+        return sondeMhz - offsetHz / 1e6;
+    }
 
     partial void OnFrequencyCorrectionPpmChanged(double value) =>
         Apply(device => device.SetFrequencyCorrection(value));
@@ -733,6 +777,12 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             $"{capabilities.HardwareKey}  |  {capabilities.FrequencyRange.Minimum / 1e6:F3}-" +
             $"{capabilities.FrequencyRange.Maximum / 1e6:F0} MHz  |  gain stages: " +
             $"{string.Join(", ", capabilities.GainElements.Select(element => element.Name))}";
+
+        CanUseAutomaticGain = capabilities.SupportsAutomaticGain;
+        if (capabilities.OverallGainRange.Maximum > 0)
+        {
+            MaxGain = capabilities.OverallGainRange.Maximum;
+        }
 
         MinFrequencyMhz = capabilities.FrequencyRange.Minimum / 1e6;
         MaxFrequencyMhz = capabilities.FrequencyRange.Maximum / 1e6;
@@ -776,7 +826,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             device.SetAutomaticGain(AutomaticGain);
         }
 
-        if (!AutomaticGain)
+        if (UsesManualGain(device, AutomaticGain))
         {
             device.SetGain(Gain);
         }

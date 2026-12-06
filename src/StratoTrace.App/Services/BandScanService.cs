@@ -109,7 +109,8 @@ public sealed class BandScanService(ILogger<BandScanService> logger)
 
                 if (averaged is not null)
                 {
-                    found.AddRange(detector.Detect(averaged, centre, sampleRate));
+                    found.AddRange(detector.Detect(
+                        averaged, centre, sampleRate, CarrierDetector.DcExclusionFor(device.Capabilities.SupportsDcOffsetCorrection)));
                 }
 
                 progress?.Report(new BandScanProgress(centre, i + 1, centres.Count, found.Count));

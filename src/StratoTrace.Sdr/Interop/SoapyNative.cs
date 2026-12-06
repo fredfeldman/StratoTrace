@@ -137,6 +137,10 @@ internal static partial class SoapyNative
     [return: MarshalAs(UnmanagedType.I1)]
     internal static extern bool HasGainMode(IntPtr device, int direction, nuint channel);
 
+    [DllImport(LibraryName, EntryPoint = "SoapySDRDevice_hasDCOffsetMode")]
+    [return: MarshalAs(UnmanagedType.I1)]
+    internal static extern bool HasDcOffsetMode(IntPtr device, int direction, nuint channel);
+
     [DllImport(LibraryName, EntryPoint = "SoapySDRDevice_setGainMode")]
     internal static extern int SetGainMode(IntPtr device, int direction, nuint channel, [MarshalAs(UnmanagedType.I1)] bool automatic);
 

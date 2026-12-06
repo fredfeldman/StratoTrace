@@ -81,8 +81,22 @@ public sealed class CarrierDetector(CarrierDetectorOptions? options = null)
         return sorted[sorted.Length / 2];
     }
 
+    /// <summary>
+    /// Half-width of the centre zone to ignore on a radio without DC offset correction: wide
+    /// enough to cover the spike and its skirt, narrow enough to lose almost nothing.
+    /// </summary>
+    public const double UncorrectedDcExclusionHz = 3_000;
+
+    /// <summary>The <c>dcExclusionHz</c> to pass to <see cref="Detect"/> for a radio.</summary>
+    public static double DcExclusionFor(bool radioCorrectsDcOffset) =>
+        radioCorrectsDcOffset ? 0 : UncorrectedDcExclusionHz;
+
+    /// <param name="dcExclusionHz">
+    /// Ignore peaks within this distance of the centre frequency. Radios without DC offset
+    /// correction (HackRF) show a strong spike there that is not a signal.
+    /// </param>
     public IReadOnlyList<CarrierCandidate> Detect(
-        ReadOnlySpan<float> spectrumDb, double centerFrequency, double sampleRate)
+        ReadOnlySpan<float> spectrumDb, double centerFrequency, double sampleRate, double dcExclusionHz = 0)
     {
         if (spectrumDb.Length < 8)
         {
@@ -95,7 +109,8 @@ public sealed class CarrierDetector(CarrierDetectorOptions? options = null)
         var minSeparationBins = Math.Max(1, (int)(_options.MinimumSeparationHz / binWidth));
 
         var edge = (int)(size * _options.EdgeExclusionFraction);
-        var peaks = FindPeaks(spectrumDb, noiseFloor, edge, minSeparationBins);
+        var dcExclusionBins = dcExclusionHz > 0 ? (int)Math.Ceiling(dcExclusionHz / binWidth) : -1;
+        var peaks = FindPeaks(spectrumDb, noiseFloor, edge, minSeparationBins, dcExclusionBins);
 
         if (peaks.Count == 0)
         {
@@ -106,12 +121,18 @@ public sealed class CarrierDetector(CarrierDetectorOptions? options = null)
     }
 
     private List<(int Bin, double SnrDb)> FindPeaks(
-        ReadOnlySpan<float> spectrumDb, double noiseFloor, int edge, int minSeparationBins)
+        ReadOnlySpan<float> spectrumDb, double noiseFloor, int edge, int minSeparationBins, int dcExclusionBins)
     {
         var peaks = new List<(int Bin, double SnrDb)>();
+        var centreBin = spectrumDb.Length / 2;
 
         for (var i = Math.Max(edge, 1); i < spectrumDb.Length - Math.Max(edge, 1); i++)
         {
+            if (Math.Abs(i - centreBin) <= dcExclusionBins)
+            {
+                continue;
+            }
+
             var snr = spectrumDb[i] - noiseFloor;
             if (snr < _options.MinimumSnrDb)
             {

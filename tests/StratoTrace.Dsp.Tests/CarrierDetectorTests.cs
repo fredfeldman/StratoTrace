@@ -38,6 +38,22 @@ public class CarrierDetectorTests
     }
 
     [Fact]
+    public void DcSpike_IsIgnoredOnlyWhenTheRadioDoesNotCorrectIt()
+    {
+        // 2048 bins over 1 MS/s: the centre bin is the DC spike, bin 1434 a real signal 200 kHz up.
+        var spectrum = Spectrum(2048, -80, (1024, -30), (1434, -50));
+        var detector = new CarrierDetector();
+        var exclusion = CarrierDetector.DcExclusionFor(radioCorrectsDcOffset: false);
+
+        var uncorrected = detector.Detect(spectrum, 404.6e6, 1e6, exclusion);
+        var corrected = detector.Detect(spectrum, 404.6e6, 1e6, CarrierDetector.DcExclusionFor(radioCorrectsDcOffset: true));
+
+        Assert.DoesNotContain(uncorrected, c => Math.Abs(c.FrequencyHz - 404.6e6) <= exclusion);
+        Assert.Contains(uncorrected, c => Math.Abs(c.FrequencyHz - 404.8e6) < 1_000);
+        Assert.Contains(corrected, c => Math.Abs(c.FrequencyHz - 404.6e6) < 1_000);
+    }
+
+    [Fact]
     public void QuietSpectrumYieldsNoCandidates()
     {
         var detector = new CarrierDetector();

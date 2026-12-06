@@ -54,6 +54,12 @@ public sealed record RadioDeviceCapabilities
 
     public bool SupportsAutomaticGain { get; init; }
 
+    /// <summary>
+    /// Whether the driver removes the DC offset at the centre frequency. Without it (HackRF) the
+    /// centre carries a strong spike that swamps a weak signal tuned exactly onto it.
+    /// </summary>
+    public bool SupportsDcOffsetCorrection { get; init; }
+
     /// <summary>Largest sample rate that is safe to run continuously, used to bound wideband scanning.</summary>
     public double MaxSampleRate =>
         SampleRates.Count > 0

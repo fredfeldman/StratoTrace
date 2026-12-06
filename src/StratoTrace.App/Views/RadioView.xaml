@@ -54,11 +54,12 @@
         </WrapPanel>
 
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-            <CheckBox Content="AGC" VerticalAlignment="Center" IsChecked="{Binding AutomaticGain}" />
+            <CheckBox Content="AGC" VerticalAlignment="Center" IsChecked="{Binding AutomaticGain}"
+                      IsEnabled="{Binding CanUseAutomaticGain}" />
             <Label Content="Gain (dB)" Margin="12,0,0,0" />
-            <Slider Width="220" Minimum="0" Maximum="60" VerticalAlignment="Center"
+            <Slider Width="220" Minimum="0" Maximum="{Binding MaxGain}" VerticalAlignment="Center"
                     Value="{Binding Gain}"
-                    IsEnabled="{Binding AutomaticGain, Converter={StaticResource InverseBoolean}}" />
+                    IsEnabled="{Binding IsManualGain}" />
             <TextBlock Width="40" VerticalAlignment="Center" Margin="6,0,0,0"
                        Text="{Binding Gain, StringFormat=F0}" />
             <CheckBox Content="Bias-T" VerticalAlignment="Center" Margin="12,0,0,0" IsChecked="{Binding BiasTee}" />

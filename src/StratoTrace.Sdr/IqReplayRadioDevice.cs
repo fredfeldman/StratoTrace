@@ -86,6 +86,7 @@ public sealed class IqReplayRadioDevice : IRadioDevice
             Antennas = ["File"],
             OverallGainRange = new ValueRange(0, 0),
             SupportsAutomaticGain = false,
+            SupportsDcOffsetCorrection = true,
         };
 
         _samples = Channel.CreateBounded<IqBlock>(
