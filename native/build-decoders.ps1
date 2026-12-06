@@ -16,12 +16,17 @@
 
 .PARAMETER Decoders
     Which decoders to build. Defaults to rs41mod only, matching the current phase.
+
+.PARAMETER SkipDftDetect
+    Do not build dft_detect.exe, the sonde type detector from rs1729's scan/ folder. The app's
+    "Find sondes" and classify-before-decode use it; everything else works without it.
 #>
 [CmdletBinding()]
 param(
     [string]$Source,
     [string[]]$Decoders = @('rs41mod'),
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    [switch]$SkipDftDetect
 )
 
 $ErrorActionPreference = 'Stop'
@@ -99,6 +104,28 @@ if ($toolchain.Kind -eq 'native') {
 
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 
+# Compiles $Sources (relative to $Directory) into $Target. Returns $true on success.
+function Invoke-Compile([string]$Directory, [string[]]$Sources, [string]$Target, [string[]]$CompilerArgs) {
+    if ($toolchain.Kind -eq 'native') {
+        Push-Location $Directory
+        try {
+            & $toolchain.Path @CompilerArgs -o $Target @Sources -lm
+            return $LASTEXITCODE -eq 0
+        }
+        finally {
+            Pop-Location
+        }
+    }
+
+    $wslDir = (wsl -- wslpath -a ($Directory -replace '\\', '/'))
+    $wslOut = (wsl -- wslpath -a ($Target -replace '\\', '/'))
+    $joined = $Sources -join ' '
+    $flags = $CompilerArgs -join ' '
+    wsl -- bash -lc "cd '$($wslDir.Trim())' && $($toolchain.Path) $flags -o '$($wslOut.Trim())' $joined -lm"
+    return $LASTEXITCODE -eq 0
+}
+
+
 # Build GPL sources in a scratch directory that is never part of the application build.
 # The injected C lives in native/patches and is GPL-3.0; keeping it there rather than inline
 # keeps this script and the application sources free of GPL-derived code.
@@ -161,27 +188,31 @@ foreach ($decoder in $Decoders) {
     # symbol. Without it MinGW leaves stdin in Windows TEXT mode: CRLF is translated and byte
     # 0x1A is treated as end-of-file, so piped IQ is corrupted and truncated. Decoding from a
     # file argument works either way, which is what makes this so easy to miss.
-    $defines = '-DCYGWIN'
+    $ok = Invoke-Compile $modDirectory $sources $target @('-O3', '-DCYGWIN')
 
-    if ($toolchain.Kind -eq 'native') {
-        Push-Location $modDirectory
-        try {
-            & $toolchain.Path -O3 $defines -o $target @sources -lm
-            $failed = $LASTEXITCODE -ne 0
-        }
-        finally {
-            Pop-Location
-        }
-    }
-    else {
-        $wslMod = (wsl -- wslpath -a ($modDirectory -replace '\\', '/'))
-        $wslOut = (wsl -- wslpath -a ($target -replace '\\', '/'))
-        $joined = $sources -join ' '
-        wsl -- bash -lc "cd '$($wslMod.Trim())' && $($toolchain.Path) -O3 $defines -o '$($wslOut.Trim())' $joined -lm"
-        $failed = $LASTEXITCODE -ne 0
+    if (-not $ok) {
+        Write-Host " FAILED" -ForegroundColor Red
+        exit 1
     }
 
-    if ($failed) {
+    Write-Host " -> $target" -ForegroundColor Green
+}
+
+# dft_detect is a standalone program in scan/, not part of demod/mod, so it takes neither the
+# streaming patch nor -DCYGWIN: the app hands it a WAV file path rather than piping stdin, and
+# its _setmode call has no <io.h>/<fcntl.h> include to back it. It is GPL-3.0 like the decoders
+# and, like them, only ever runs as a separate process.
+if (-not $SkipDftDetect) {
+    $scanSource = Join-Path $Source 'scan\dft_detect.c'
+    if (-not (Test-Path $scanSource)) {
+        throw "dft_detect.c not found at '$scanSource'. Pass -SkipDftDetect to build without it."
+    }
+
+    Copy-Item $scanSource $patchedDirectory
+    $target = Join-Path $OutputDirectory 'dft_detect.exe'
+
+    Write-Host "Building dft_detect..." -NoNewline
+    if (-not (Invoke-Compile $patchedDirectory @('dft_detect.c') $target @('-O2'))) {
         Write-Host " FAILED" -ForegroundColor Red
         exit 1
     }

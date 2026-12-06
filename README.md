@@ -42,11 +42,7 @@ git clone https://github.com/rs1729/RS.git SDRReferences/rs1729-RS
 
 The script copies the sources into `native/build` and patches them so the decoders can read a live stream from stdin. It then compiles them with `-DCYGWIN` so stdin is read in binary mode.
 
-The "Find sondes" type detection needs `dft_detect` as well:
-
-```powershell
-gcc -O2 -DCYGWIN -o native/bin/dft_detect.exe SDRReferences/rs1729-RS/scan/dft_detect.c -lm
-```
+The script also builds `dft_detect.exe`, the type detector behind "Find sondes" and the check that runs before decoding. To leave it out, add `-SkipDftDetect`.
 
 To keep the decoders somewhere else, set `STRATOTRACE_DECODER_DIR`.
 
