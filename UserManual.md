@@ -1,6 +1,6 @@
 # StratoTrace User Manual
 
-Version 1.0.1
+Version 1.0.2
 
 StratoTrace receives weather-balloon radiosondes with a software-defined radio (SDR), decodes their telemetry, and tracks each flight on a map. It can decode several sondes at once, predicts where each one will land, keeps a catalogue of every sonde it has heard, and can share what it receives with [SondeHub](https://tracker.sondehub.org).
 
@@ -39,8 +39,8 @@ You don't need .NET: the installer includes everything StratoTrace runs on.
 ## 2. Installing
 
 1. Install PothosSDR (or another SoapySDR) and, for SDRplay radios, the SDRplay API.
-2. Run `StratoTrace-1.0.1-Setup.exe`.
-3. Accept the licence (GPL-3.0), read the notes page, and choose where to install. The default is `C:\Program Files\StratoTrace`.
+2. Run `StratoTrace-1.0.2-Setup.exe`.
+3. Accept the licence (GPL-3.0), read the notes page, and choose where to install. StratoTrace installs just for you, with no administrator prompt; the default folder is `%LOCALAPPDATA%\Programs\StratoTrace`.
 4. Optionally tick **Create a desktop shortcut**, then finish. StratoTrace can start straight away.
 
 The installer adds StratoTrace and a **Licences** shortcut to the Start menu.
@@ -48,6 +48,10 @@ The installer adds StratoTrace and a **Licences** shortcut to the Start menu.
 **Where StratoTrace looks for SoapySDR.** It checks, in order: the `STRATOTRACE_SOAPY_DIR` environment variable, the `bin` folder under `SOAPY_SDR_ROOT`, a `native\soapysdr\bin` folder inside the install folder, `C:\Program Files\PothosSDR\bin`, and a SkyRoof install in `C:\Program Files\Afreet\SkyRoof`. If SoapySDR is somewhere else, set `STRATOTRACE_SOAPY_DIR` to the folder that holds `SoapySDR.dll`.
 
 **Upgrading.** Run the newer installer over the old one. Your settings, sonde history, flights and recordings are kept.
+
+Versions 1.0.0 and 1.0.1 installed for all users and needed administrator permission. If one of those is installed, the installer offers to remove it first. Removing it asks for administrator permission this one time.
+
+**Installing for all users.** To install in Program Files for everyone on the PC, run the installer from a command prompt with `/ALLUSERS`. This needs administrator permission.
 
 **Uninstalling.** Use **Settings → Apps** in Windows. Your data stays in your user folders (see [Files and folders](#13-files-and-folders)); delete those folders yourself if you want it gone.
 

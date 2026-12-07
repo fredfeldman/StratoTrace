@@ -21,7 +21,7 @@ StratoTrace drives an SDR through SoapySDR and scans the 400–406 MHz band for 
 
 ## Installing
 
-Download `StratoTrace-<version>-Setup.exe` and run it. The installer includes the .NET runtime and the decoders; you also need [PothosSDR](https://downloads.myriadrf.org/builds/PothosSDR/) (or another SoapySDR install) to open a radio, and SDRplay's API for SDRplay radios. See [Installing](UserManual.md#2-installing) in the User Manual.
+Download `StratoTrace-<version>-Setup.exe` from [Releases](https://github.com/fredfeldman/StratoTrace/releases) and run it. It installs just for you, with no administrator prompt. The installer includes the .NET runtime and the decoders; you also need [PothosSDR](https://downloads.myriadrf.org/builds/PothosSDR/) (or another SoapySDR install) to open a radio, and SDRplay's API for SDRplay radios. See [Installing](UserManual.md#2-installing) in the User Manual.
 
 ## Requirements for building
 
