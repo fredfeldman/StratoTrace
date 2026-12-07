@@ -8,6 +8,16 @@
         <converters:UnitValueConverter x:Key="UnitValue" />
         <converters:LookAnglesConverter x:Key="LookAngles" />
 
+        <!-- A number that can't be read gets a red border; say why in its tooltip. -->
+        <Style TargetType="TextBox">
+            <Style.Triggers>
+                <Trigger Property="Validation.HasError" Value="True">
+                    <Setter Property="ToolTip"
+                            Value="{Binding RelativeSource={RelativeSource Self}, Path=(Validation.Errors)[0].ErrorContent}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
         <Style x:Key="Placeholder" TargetType="TextBlock">
             <Setter Property="Margin" Value="16" />
             <Setter Property="Foreground" Value="#808080" />

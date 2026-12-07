@@ -154,6 +154,7 @@ public sealed class IqDistributor : IAsyncDisposable
 
     private async Task PumpAsync(ChannelReader<IqBlock> source, CancellationToken cancellationToken)
     {
+        Exception? failure = null;
         try
         {
             await foreach (var block in source.ReadAllAsync(cancellationToken).ConfigureAwait(false))
@@ -180,12 +181,35 @@ public sealed class IqDistributor : IAsyncDisposable
                 }
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            // Stopped on purpose: the subscribers stay open for the next start.
+            return;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "IQ distribution failed");
+            failure = ex;
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        // The source ended or failed on its own (radio unplugged, driver error, a replay that
+        // does not loop). Pass that on, so every consumer sees its stream end instead of waiting
+        // for samples that will never come.
+        List<Channel<IqBlock>> subscribers;
+        lock (_gate)
+        {
+            subscribers = [.. _subscribers];
+            _subscribers.Clear();
+        }
+
+        foreach (var channel in subscribers)
+        {
+            channel.Writer.TryComplete(failure);
         }
     }
 }

@@ -20,15 +20,29 @@ public sealed partial class SettingsViewModel : ObservableObject
         _sondeHub = sondeHub;
         _sondeHub.StatusChanged += (_, _) =>
             App.Current?.Dispatcher.InvokeAsync(RefreshSondeHubStatus);
+        _sondeHub.CountsChanged += (_, _) =>
+            App.Current?.Dispatcher.InvokeAsync(RefreshSondeHubStatus);
 
         RefreshSondeHubStatus();
     }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StationError))]
     private double _receiverLatitude;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StationError))]
     private double _receiverLongitude;
+
+    private bool IsLatitudeValid => ReceiverLatitude is >= -90 and <= 90;
+
+    private bool IsLongitudeValid => ReceiverLongitude is >= -180 and <= 180;
+
+    /// <summary>What is wrong with the station position as entered, or null if nothing is.</summary>
+    public string? StationError =>
+        !IsLatitudeValid ? $"Latitude {ReceiverLatitude} is not between -90 and 90. Check it isn't swapped with longitude."
+        : !IsLongitudeValid ? $"Longitude {ReceiverLongitude} is not between -180 and 180."
+        : null;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ReceiverAltitudeDisplay))]
@@ -75,6 +89,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private string _sondeHubStatus = string.Empty;
 
+    /// <summary>A few words on SondeHub uploading for the status bar; null while uploads are off.</summary>
+    [ObservableProperty]
+    private string? _sondeHubSummary;
+
     public static string SoftwareVersion { get; } = ReadVersion();
 
     public static string SondeHubLogDirectory { get; } = Path.Combine(
@@ -104,8 +122,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public AppSettings CaptureSettings(AppSettings settings) => settings with
     {
-        ReceiverLatitude = ReceiverLatitude,
-        ReceiverLongitude = ReceiverLongitude,
+        // An impossible position is not saved; it would be sent to SondeHub as the station.
+        ReceiverLatitude = StationError is null ? ReceiverLatitude : settings.ReceiverLatitude,
+        ReceiverLongitude = StationError is null ? ReceiverLongitude : settings.ReceiverLongitude,
         ReceiverAltitudeMeters = ReceiverAltitudeMeters,
         SondeHubEnabled = SondeHubEnabled,
         SondeHubCallsign = SondeHubCallsign,
@@ -150,7 +169,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private void ConfigureSondeHub()
     {
-        var hasPosition = ReceiverLatitude != 0 || ReceiverLongitude != 0;
+        var hasPosition = (ReceiverLatitude != 0 || ReceiverLongitude != 0) && StationError is null;
         var station = new SondeHubStation
         {
             SoftwareName = SoftwareName,
@@ -173,22 +192,36 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (!SondeHubEnabled)
         {
             SondeHubStatus = "Uploads are off.";
+            SondeHubSummary = null;
             return;
         }
 
         if (string.IsNullOrWhiteSpace(SondeHubCallsign))
         {
             SondeHubStatus = "Enter a callsign to start uploading.";
+            SondeHubSummary = "SondeHub: no callsign, not uploading";
             return;
         }
 
         var mode = SondeHubTestMode ? "Test uploads (checked by SondeHub, not stored)" : "Uploading";
         var counts = $"{_sondeHub.FramesUploaded:N0} frame(s) sent, {_sondeHub.FramesRejected:N0} held back";
+
+        // Why frames are held back matters most when none get through (wrong PC clock, no GPS fix).
+        var heldBack = _sondeHub.LastHeldBackReason is { } reason
+            ? $"  |  last held back: {reason}"
+            : string.Empty;
         var last = _sondeHub.LastStatus is { } status
             ? $"  |  {status.At.ToLocalTime():HH:mm:ss} {status.Message}"
             : string.Empty;
 
-        SondeHubStatus = $"{mode}  |  {counts}{last}";
+        SondeHubStatus = $"{mode}  |  {counts}{last}{heldBack}";
+
+        var problem = _sondeHub.LastStatus is { Succeeded: false } failed
+            ? $", failed {failed.At.ToLocalTime():HH:mm}"
+            : _sondeHub.FramesUploaded == 0 && _sondeHub.FramesRejected > 0
+                ? ", all held back (see Settings)"
+                : string.Empty;
+        SondeHubSummary = $"SondeHub{(SondeHubTestMode ? " test" : string.Empty)}: {_sondeHub.FramesUploaded:N0} sent{problem}";
     }
 
     [RelayCommand]

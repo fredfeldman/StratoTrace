@@ -190,6 +190,24 @@ public sealed partial class MapViewModel : ObservableObject
     [RelayCommand]
     private void ClearTracks()
     {
+        if (Flights.Count == 0)
+        {
+            return;
+        }
+
+        var answer = System.Windows.MessageBox.Show(
+            $"Clear all {Flights.Count} flight(s) from the map?\n\n" +
+            "This can't be undone here. The flight logs stay on disk, but flights from before now " +
+            "won't be shown again, even after a restart. A sonde still being received starts a new track.",
+            "Clear flights",
+            System.Windows.MessageBoxButton.OKCancel,
+            System.Windows.MessageBoxImage.Warning,
+            System.Windows.MessageBoxResult.Cancel);
+        if (answer != System.Windows.MessageBoxResult.OK)
+        {
+            return;
+        }
+
         _tracks.Clear();
         Flights.Clear();
         SelectedFlight = null;

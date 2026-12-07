@@ -59,6 +59,9 @@ public interface IRadioDeviceFactory
 
     bool IsAvailable { get; }
 
+    /// <summary>Why the backend is not available, in words a user can act on; null when it is.</summary>
+    string? UnavailableReason => null;
+
     IReadOnlyList<RadioDeviceInfo> Enumerate();
 
     IRadioDevice Open(RadioDeviceInfo info);

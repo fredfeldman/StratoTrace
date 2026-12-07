@@ -113,6 +113,21 @@ public sealed partial class DecodeChannel : ObservableObject, IAsyncDisposable
 
         RestartCount = _pipeline.RestartCount;
 
+        // A decoder that crashed too often is not restarted; say so instead of "Decoding".
+        if (IsRunning && _pipeline.Failure is { } failure)
+        {
+            IsRunning = false;
+            Status = $"Stopped: {failure}";
+            FrameRate = "-";
+            Diagnostic?.Invoke(this, $"[{FrequencyMhz:F3}] Stopped: {failure}. Stop this decoder and add it again to retry.");
+            return;
+        }
+
+        if (!IsRunning)
+        {
+            return;
+        }
+
         var elapsed = DateTimeOffset.UtcNow - StartedAt;
         FrameRate = elapsed.TotalMinutes > 0.1 && FrameCount > 0
             ? $"{FrameCount / elapsed.TotalMinutes:F1} /min"

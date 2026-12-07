@@ -136,6 +136,56 @@ public class IqDistributorTests
     }
 
     [Fact]
+    public async Task ASourceFailureEndsEverySubscriberWithTheError()
+    {
+        await using var distributor = new IqDistributor();
+        var source = Channel.CreateUnbounded<IqBlock>();
+
+        var first = distributor.Subscribe();
+        var second = distributor.Subscribe();
+        distributor.Start(source.Reader);
+
+        // A radio unplugged mid-stream completes its sample channel with the driver's error.
+        source.Writer.Complete(new InvalidOperationException("device removed"));
+
+        foreach (var reader in new[] { first, second })
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(
+                async () => await reader.Completion.WaitAsync(Timeout()));
+            Assert.Equal("device removed", error.Message);
+        }
+
+        Assert.False(distributor.IsRunning);
+    }
+
+    [Fact]
+    public async Task ASourceThatEndsCompletesEverySubscriber()
+    {
+        await using var distributor = new IqDistributor();
+        var source = Channel.CreateUnbounded<IqBlock>();
+
+        var reader = distributor.Subscribe();
+        distributor.Start(source.Reader);
+        source.Writer.Complete();
+
+        await reader.Completion.WaitAsync(Timeout());
+        Assert.Equal(0, distributor.SubscriberCount);
+    }
+
+    [Fact]
+    public async Task StoppingKeepsSubscribersOpenForTheNextStart()
+    {
+        await using var distributor = new IqDistributor();
+        var reader = distributor.Subscribe();
+
+        distributor.Start(Channel.CreateUnbounded<IqBlock>().Reader);
+        await distributor.StopAsync();
+
+        Assert.False(reader.Completion.IsCompleted);
+        Assert.Equal(1, distributor.SubscriberCount);
+    }
+
+    [Fact]
     public async Task DisposeDrainsPendingBlocks()
     {
         var distributor = new IqDistributor();

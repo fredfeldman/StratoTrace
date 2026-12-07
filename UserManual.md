@@ -1,6 +1,6 @@
 # StratoTrace User Manual
 
-Version 1.0.2
+Version 1.0.3
 
 StratoTrace receives weather-balloon radiosondes with a software-defined radio (SDR), decodes their telemetry, and tracks each flight on a map. It can decode several sondes at once, predicts where each one will land, keeps a catalogue of every sonde it has heard, and can share what it receives with [SondeHub](https://tracker.sondehub.org).
 
@@ -39,7 +39,7 @@ You don't need .NET: the installer includes everything StratoTrace runs on.
 ## 2. Installing
 
 1. Install PothosSDR (or another SoapySDR) and, for SDRplay radios, the SDRplay API.
-2. Run `StratoTrace-1.0.2-Setup.exe`.
+2. Run `StratoTrace-1.0.3-Setup.exe`.
 3. Accept the licence (GPL-3.0), read the notes page, and choose where to install. StratoTrace installs just for you, with no administrator prompt; the default folder is `%LOCALAPPDATA%\Programs\StratoTrace`.
 4. Optionally tick **Create a desktop shortcut**, then finish. StratoTrace can start straight away.
 
@@ -93,19 +93,19 @@ The window has five tabs:
 
 The status bar along the bottom shows what the app is doing. Each tab also has its own status line at the bottom.
 
-StratoTrace remembers your radio, frequency, sample rate, antenna, gain, map options and settings between sessions.
+StratoTrace remembers your radio, frequency, sample rate, antenna, gain, map options and settings between sessions. They're saved a moment after you change them, so they survive a crash or Windows shutting down. Replaying a recording or running the simulator doesn't change the radio frequency and sample rate that are saved.
 
 ## 6. Radio tab
 
 ### Choosing the radio
 
 - **Device:** the radios SoapySDR can see. Click **Refresh** after plugging a radio in.
-- **Start / Stop:** open the radio and start or stop receiving. You can't change the device or sample rate while receiving.
+- **Start / Stop:** open the radio and start or stop receiving. You can't change the device or sample rate while receiving. **Stop** also stops every decoder and any recording, since they use the radio's samples. If the radio is unplugged or fails while receiving, StratoTrace stops it and says why.
 - The line under the plots describes the open radio and its settings. The line below that shows the tab's status.
 
 ### Tuning
 
-- **Frequency (MHz):** the centre of the window the radio receives. Type a value and press Tab or click elsewhere to apply it. You can retune while receiving.
+- **Frequency (MHz):** the centre of the window the radio receives. Type a value and press Tab or click elsewhere to apply it. You can retune while receiving, except while recording, sweeping the band or replaying a recording; the box is greyed out then, and its tooltip says why. A frequency outside the radio's range is changed to the nearest one it can tune, and the status line says so. If a value can't be read, the box gets a red border and its tooltip says why.
 - **Sample rate:** how wide the window is. At 2 MS/s you see 2 MHz, for example 403.0–405.0 MHz around 404.0. A wider window covers more sondes at once but uses more CPU. Only rates your radio supports are offered. The HackRF needs at least 2 MS/s, so lower rates aren't offered for it.
 - **Antenna:** the radio's antenna input, for radios with more than one.
 - **PPM:** frequency correction for the radio's crystal, in parts per million. If sondes consistently appear a little off the frequencies you expect, set this to compensate. Most modern radios need 0.
@@ -128,14 +128,14 @@ The upper plot is the **spectrum**: signal strength (dBFS) across the window. Th
 The panel on the right finds sondes for you.
 
 - **Find sondes in window:** averages about two seconds of spectrum across the current window and lists the signals above the noise. Sondes use two-tone frequency-shift keying (FSK), so signals that show a matching pair of tones are listed first.
-- **Band (from – to MHz) and Sweep band:** retune the radio step by step across the band, 400–406 MHz by default, and list everything found. Sweeping interrupts reception, so it's only available while no decoders are running.
+- **Band (from – to MHz) and Sweep band:** retune the radio step by step across the band, 400–406 MHz by default, and list everything found. Sweeping interrupts reception, so it's only available while no decoders are running and nothing is being recorded. A recording can't be swept.
 - **Cancel sweep:** stop a sweep part-way through.
 - **Decode all candidates:** identify and decode every candidate inside the current window at once.
 
 Each candidate in the list has two buttons:
 
 - **Decode:** identify the sonde type and start a decoder for it, without retuning. Other decoders keep running.
-- **Tune here:** retune the radio so the candidate is in the window, and set up the Decode tab with its frequency and type. Retuning moves the window, so decoders whose sondes fall outside it lose them.
+- **Tune here:** retune the radio so the candidate is in the window, and set up the Decode tab with its frequency and type. On radios with a centre spike, the sonde is placed off-centre, even if you tune before clicking **Start**. Retuning moves the window, so decoders whose sondes fall outside it lose them.
 
 **How identification works.** Before decoding, StratoTrace records a few seconds of the signal and runs it through `dft_detect`, which recognises each type by its sync pattern. If it can't identify the signal, the status line says so; you can still choose a type yourself on the Decode tab.
 
@@ -145,7 +145,7 @@ The box above the plots records exactly what the radio receives, so you can repl
 
 - **● Record IQ:** start recording. Only available while receiving.
 - **■ Stop:** stop recording. The status shows the file name and the number of samples.
-- **Note:** optional text saved with the recording, for example the place or the sonde.
+- **Note:** optional text saved with the recording, for example the place or the sonde. It's saved when the recording stops, so you can type it while recording.
 - **Open folder:** open the recordings folder, `Documents\StratoTrace\captures`.
 
 Recordings are saved as raw 32-bit float IQ (`.cf32`) named by date, time, frequency and sample rate, for example `20261206-143000_404.000MHz_2000ksps.cf32`. Next to each one, a `.json` file records the frequency, sample rate, radio, antenna and note. Recordings grow quickly: about 16 MB per second at 2 MS/s.
@@ -224,7 +224,7 @@ The map shows OpenStreetMap, which needs an internet connection.
 - **Received frames:** mark each position where a frame was received. Gaps in the dots show where reception dropped out.
 - **Predict landing:** calculate and draw the predicted descent and landing spot.
 - **Zoom to flight:** fit the selected flight on the map.
-- **Clear:** remove all flights from the map. The flight logs stay on disk, but flights from before you cleared aren't reloaded when you restart.
+- **Clear:** remove all flights from the map, after asking you to confirm. The flight logs stay on disk, but flights from before you cleared aren't reloaded when you restart. A sonde still being received starts a new track.
 - **Export KML:** save the selected flight for Google Earth.
 - **Export GPX:** save the selected flight as a GPX track for mapping and GPS apps.
 
@@ -280,7 +280,7 @@ The list is a general guide, not your local schedule. To find out what's launche
 
 ### Station
 
-- **Receiver latitude / longitude:** your station's position in decimal degrees. Use negative numbers south of the equator and west of Greenwich.
+- **Receiver latitude / longitude:** your station's position in decimal degrees. Use negative numbers south of the equator and west of Greenwich. Type the decimal separator Windows uses for your region (a comma in much of Europe). A latitude outside ±90 or a longitude outside ±180 is shown in red and isn't saved.
 - **Receiver altitude:** your antenna's height above sea level, in the display units.
 
 Azimuth, elevation and distance to each sonde are measured from this position. It's also your station's position on the SondeHub map, if you choose to share it.
@@ -301,13 +301,13 @@ Azimuth, elevation and distance to each sonde are measured from this position. I
 - **Callsign:** your station's name on SondeHub, usually your amateur radio callsign. It's required for uploading.
 - **Antenna:** a short description of your antenna, shown with your station.
 - **Contact e-mail (optional):** lets SondeHub contact you about your uploads.
-- **Show my station on the SondeHub map:** share your station's position from the Station settings above.
-- **Test mode:** SondeHub checks the data but doesn't store it.
+- **Show my station on the SondeHub map:** share your station's position from the Station settings above. It isn't sent while test mode is on.
+- **Test mode:** SondeHub checks the sonde data but doesn't store it, and your station isn't listed.
 - **Open upload logs:** open the folder where each batch sent is also saved.
 
 Uploads are sent in batches every 15 seconds (every 30 seconds for DFM sondes). Frames from replays and the simulator, encrypted sondes and frames without a GPS fix are never sent.
 
-**New software needs SondeHub's approval.** SondeHub only accepts data from software it has checked. Until it has approved StratoTrace, it refuses uploads. Keep **Test mode** on, collect at least 30 minutes of upload logs for each sonde type, and send them to support@sondehub.org. Turn test mode off once SondeHub has approved StratoTrace. The status line next to **Open upload logs** shows how uploading is going, including any refusals.
+**New software needs SondeHub's approval.** SondeHub only accepts data from software it has checked. Until it has approved StratoTrace, it refuses uploads. Keep **Test mode** on, collect at least 30 minutes of upload logs for each sonde type, and send them to support@sondehub.org. Turn test mode off once SondeHub has approved StratoTrace. The status line next to **Open upload logs** shows how uploading is going, including any refusals and why frames were held back (for example, a PC clock that is wrong or a sonde without a GPS fix). The status bar at the bottom of the window also shows a short SondeHub summary while uploading is on.
 
 Data uploaded to SondeHub is shared under the CC BY-SA licence.
 
@@ -375,6 +375,7 @@ To open `%LOCALAPPDATA%`, type it into the File Explorer address bar.
 
 | Problem | What to try |
 |---|---|
+| **"SoapySDR was not found"** | Install PothosSDR, or set `STRATOTRACE_SOAPY_DIR` to the folder that holds `SoapySDR.dll`, then restart StratoTrace. Replay and Simulate work without it. |
 | **No devices in the Device list** | Check the radio is plugged in and works in another SDR program, then click **Refresh**. Make sure SoapySDR is installed (PothosSDR), and for SDRplay radios the SDRplay API too. If SoapySDR is installed somewhere unusual, set `STRATOTRACE_SOAPY_DIR`. |
 | **Start fails** | Another program may be using the radio; close it. Try a different sample rate. |
 | **A spike in the middle of the spectrum** | That's the radio's DC offset. StratoTrace removes it for radios without built-in correction. If it still shows, the radio's driver may be reporting that it corrects DC offset itself when it doesn't. |

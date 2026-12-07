@@ -1,6 +1,8 @@
-﻿using System.Net.Http;
+﻿using System.Globalization;
+using System.Net.Http;
 using System.IO;
 using System.Windows;
+using System.Windows.Markup;
 using System.Windows.Threading;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,6 +27,13 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // WPF reads and writes numbers in en-US unless told otherwise, so "59,33" typed by a user
+        // whose Windows uses a decimal comma would be refused. Use the user's own format, as the
+        // rest of the app's figures already do.
+        FrameworkElement.LanguageProperty.OverrideMetadata(
+            typeof(FrameworkElement),
+            new FrameworkPropertyMetadata(XmlLanguage.GetLanguage(CultureInfo.CurrentCulture.IetfLanguageTag)));
+
         // Before anything opens the data folders: they may still carry the old RadioSonde name.
         var migrationNotes = LegacyDataMigration.Run();
 
@@ -45,7 +54,27 @@ public partial class App : Application
         InitializeDatabase();
 
         DispatcherUnhandledException += OnDispatcherUnhandledException;
+        SessionEnding += OnSessionEnding;
         _host.Services.GetRequiredService<MainWindow>().Show();
+    }
+
+    /// <summary>
+    /// Windows is logging off or shutting down. The window's Closing event is not raised then, so
+    /// save the settings here, or every change since the last save would be lost.
+    /// </summary>
+    private void OnSessionEnding(object sender, SessionEndingCancelEventArgs e)
+    {
+        try
+        {
+            _host?.Services.GetRequiredService<MainWindowViewModel>().SaveSettings();
+            Log.Information("Settings saved as Windows {Reason}", e.ReasonSessionEnding);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Could not save settings as Windows was ending the session");
+        }
+
+        Log.CloseAndFlush();
     }
 
     private void InitializeDatabase()

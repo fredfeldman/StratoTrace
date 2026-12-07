@@ -69,6 +69,15 @@ public sealed class SondePipeline : IAsyncDisposable
 
     public int RestartCount => _decoder?.RestartCount ?? 0;
 
+    private volatile string? _failure;
+
+    /// <summary>
+    /// Why this pipeline has stopped working on its own, or null while it is working: the decoder
+    /// kept crashing and was given up, or the receive chain failed.
+    /// </summary>
+    public string? Failure =>
+        _failure ?? (_decoder is { HasGivenUp: true } ? "the decoder kept crashing and was stopped" : null);
+
     /// <summary>
     /// The rate actually delivered to the decoder. Decimation is integer, so this is the input
     /// rate divided by the decimation factor, not necessarily the requested rate.
@@ -189,6 +198,7 @@ public sealed class SondePipeline : IAsyncDisposable
         catch (Exception ex)
         {
             _logger.LogError(ex, "Pipeline for {Frequency:N0} Hz failed", _options.SondeFrequencyHz);
+            _failure = ex.Message;
         }
     }
 

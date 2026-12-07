@@ -122,7 +122,7 @@ public sealed partial class DecodeViewModel : ObservableObject, IAsyncDisposable
         var channel = await _decoders.StartChannelAsync(SelectedSondeType, FrequencyMhz);
         if (channel is null)
         {
-            Status = Diagnostics.FirstOrDefault() ?? "Could not start decoding.";
+            Status = _decoders.LastFailure ?? "Could not start decoding.";
             return;
         }
 
@@ -210,7 +210,12 @@ public sealed partial class DecodeViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
-        Latest = frame;
+        // The panel shows the selected sonde; with several decoding, any other would flicker in.
+        if (SelectedChannel is null || ReferenceEquals(sender, SelectedChannel))
+        {
+            Latest = frame;
+        }
+
         Frames.Insert(0, frame);
         FrameCount++;
 
@@ -239,12 +244,43 @@ public sealed partial class DecodeViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(ActiveChannelCount));
     }
 
+    partial void OnSelectedChannelChanged(DecodeChannel? value)
+    {
+        if (value?.Latest is { } frame)
+        {
+            Latest = frame;
+        }
+    }
+
     private void RefreshStatistics()
     {
-        if (_decoders.Channels.Count > 0)
+        var channels = _decoders.Channels;
+        if (channels.Count == 0)
         {
-            Status = $"Decoding {_decoders.Channels.Count} sonde(s), {FrameCount} frame(s)";
+            // Stopping the radio stops every decoder; don't leave "Decoding" on show.
+            if (Status.StartsWith("Decoding", StringComparison.Ordinal))
+            {
+                Status = _session.IsStreaming
+                    ? "Stopped"
+                    : "Stopped: the radio was stopped. Start it on the Radio tab, then add decoders again.";
+            }
+
+            return;
         }
+
+        var summary = $"Decoding {channels.Count} sonde(s), {FrameCount} frame(s)";
+
+        // Keep the reason a decoder is not working in view; the plain count would hide it.
+        if (channels.FirstOrDefault(channel => !channel.IsRunning) is { } stopped)
+        {
+            summary += $". {stopped.Label}: {stopped.Status}";
+        }
+        else if (channels.FirstOrDefault(channel => channel.Warning is not null && channel.FrameCount == 0) is { } warned)
+        {
+            summary += $". {warned.Warning}";
+        }
+
+        Status = summary;
     }
 
     private int _disposed;

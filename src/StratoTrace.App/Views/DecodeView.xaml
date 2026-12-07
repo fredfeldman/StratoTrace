@@ -196,6 +196,7 @@
                           IsReadOnly="True" GridLinesVisibility="Horizontal" HeadersVisibility="Column"
                           FontFamily="Consolas" FontSize="11" EnableRowVirtualization="True">
                     <DataGrid.Columns>
+                        <DataGridTextColumn Header="Serial" Binding="{Binding SerialNumber}" Width="95" />
                         <DataGridTextColumn Header="Frame" Binding="{Binding FrameNumber}" Width="60" />
                         <DataGridTextColumn Header="Time (UTC)" Binding="{Binding Timestamp, StringFormat=HH:mm:ss}" Width="75" />
                         <DataGridTextColumn Header="Lat" Binding="{Binding Latitude, StringFormat=F5}" Width="75" />

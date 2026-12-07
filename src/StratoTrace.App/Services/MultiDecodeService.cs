@@ -67,6 +67,12 @@ public sealed class MultiDecodeService : IAsyncDisposable
     public bool IsDecoding => Channels.Count > 0;
 
     /// <summary>
+    /// Why the most recent <see cref="StartChannelAsync"/> or <see cref="ClassifyAsync"/> call
+    /// returned null, for the caller to show; null after one that succeeded.
+    /// </summary>
+    public string? LastFailure { get; private set; }
+
+    /// <summary>
     /// Starts decoding one sonde. Returns null when the frequency is already covered, the
     /// decoder is missing, or the channel budget is used up.
     /// </summary>
@@ -75,35 +81,36 @@ public sealed class MultiDecodeService : IAsyncDisposable
         await _gate.WaitAsync();
         try
         {
+            LastFailure = null;
             if (!_session.IsStreaming)
             {
-                Report("Start the radio on the Radio tab first.");
+                Fail("Start the radio on the Radio tab first.");
                 return null;
             }
 
             if (Channels.Count >= MaxChannels)
             {
-                Report($"Channel limit reached ({MaxChannels}). Stop one before adding another.");
+                Fail($"Channel limit reached ({MaxChannels}). Stop one before adding another.");
                 return null;
             }
 
             // Two decoders on the same signal would fight over nothing useful.
             if (Channels.Any(c => Math.Abs(c.FrequencyMhz - frequencyMhz) < 0.002))
             {
-                Report($"{frequencyMhz:F4} MHz is already being decoded.");
+                Fail($"{frequencyMhz:F4} MHz is already being decoded.");
                 return null;
             }
 
             if (!IsWithinWindow(frequencyMhz, out var reason))
             {
-                Report(reason);
+                Fail(reason);
                 return null;
             }
 
             var executable = _catalog.FindExecutable(sondeType);
             if (executable is null)
             {
-                Report($"No decoder built for {sondeType}.");
+                Fail($"No decoder built for {sondeType}.");
                 return null;
             }
 
@@ -122,7 +129,7 @@ public sealed class MultiDecodeService : IAsyncDisposable
             {
                 _logger.LogError(ex, "Failed to start decoding {Type} at {Freq} MHz", sondeType, frequencyMhz);
                 await channel.DisposeAsync();
-                Report($"Start failed: {ex.Message}");
+                Fail($"Start failed: {ex.Message}");
                 return null;
             }
 
@@ -205,22 +212,23 @@ public sealed class MultiDecodeService : IAsyncDisposable
     /// </summary>
     public async Task<SondeType?> ClassifyAsync(double frequencyMhz, CancellationToken cancellationToken = default)
     {
+        LastFailure = null;
         if (!_session.IsStreaming)
         {
-            Report("Start the radio on the Radio tab first.");
+            Fail("Start the radio on the Radio tab first.");
             return null;
         }
 
         if (!IsWithinWindow(frequencyMhz, out var reason))
         {
-            Report(reason);
+            Fail(reason);
             return null;
         }
 
         var dftDetect = _catalog.FindDftDetect();
         if (dftDetect is null)
         {
-            Report("dft_detect is not built, so signals can't be identified. Run native/build-decoders.ps1.");
+            Fail("dft_detect is not built, so signals can't be identified. Run native/build-decoders.ps1.");
             return null;
         }
 
@@ -236,7 +244,7 @@ public sealed class MultiDecodeService : IAsyncDisposable
 
             if (detection is null)
             {
-                Report($"No sonde recognised at {frequencyMhz:F4} MHz.");
+                Fail($"No sonde recognised at {frequencyMhz:F4} MHz.");
                 return null;
             }
 
@@ -246,7 +254,7 @@ public sealed class MultiDecodeService : IAsyncDisposable
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Could not classify {Frequency:F4} MHz", frequencyMhz);
-            Report($"Could not identify {frequencyMhz:F4} MHz: {ex.Message}");
+            Fail($"Could not identify {frequencyMhz:F4} MHz: {ex.Message}");
             return null;
         }
         finally
@@ -318,6 +326,12 @@ public sealed class MultiDecodeService : IAsyncDisposable
             // The catalogue is a convenience; never let it interrupt decoding.
             _logger.LogWarning(ex, "Could not record {Serial} in the catalogue", frame.SerialNumber);
         }
+    }
+
+    private void Fail(string message)
+    {
+        LastFailure = message;
+        Report(message);
     }
 
     private void Report(string message)

@@ -44,7 +44,18 @@
 
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
             <Label Content="Frequency (MHz)" />
-            <TextBox Width="100" Text="{Binding FrequencyMhz, UpdateSourceTrigger=LostFocus, StringFormat=F4}" />
+            <TextBox Width="100" Text="{Binding FrequencyMhz, UpdateSourceTrigger=LostFocus, StringFormat=F4}"
+                     IsEnabled="{Binding CanRetune}" ToolTipService.ShowOnDisabled="True">
+                <TextBox.Style>
+                    <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding CanRetune}" Value="False">
+                                <Setter Property="ToolTip" Value="{Binding RetuneBlockedReason}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBox.Style>
+            </TextBox>
 
             <Label Content="Sample rate" Margin="12,0,0,0" />
             <ComboBox Width="120"

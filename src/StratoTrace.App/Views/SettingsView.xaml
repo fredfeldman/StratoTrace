@@ -28,8 +28,20 @@
                 </Label>
                 <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding ReceiverAltitudeDisplay, UpdateSourceTrigger=LostFocus}" />
             </Grid>
+            <TextBlock TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left" Margin="0,4,0,0"
+                       Foreground="Firebrick" Text="{Binding StationError}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding StationError}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
             <TextBlock TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left" Margin="0,4,0,0" Foreground="DimGray"
-                       Text="Azimuth, elevation and distance to each sonde are measured from this position." />
+                       Text="Decimal degrees: north and east are positive, south and west negative. Azimuth, elevation and distance to each sonde are measured from this position." />
 
             <TextBlock Text="Display" FontWeight="SemiBold" Margin="0,20,0,6" />
             <StackPanel Orientation="Horizontal">
@@ -57,9 +69,9 @@
                 <Label Grid.Row="2" Content="Contact e-mail (optional)" Padding="0,4" />
                 <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding SondeHubContactEmail, UpdateSourceTrigger=LostFocus}" />
             </Grid>
-            <CheckBox Content="Show my station on the SondeHub map (uses the receiver position above)"
+            <CheckBox Content="Show my station on the SondeHub map (uses the receiver position above; not sent in test mode)"
                       IsChecked="{Binding SondeHubShareStation}" Margin="0,8,0,0" />
-            <CheckBox Content="Test mode: SondeHub checks the data but does not store it"
+            <CheckBox Content="Test mode: SondeHub checks the sonde data but does not store it, and your station is not listed"
                       IsChecked="{Binding SondeHubTestMode}" Margin="0,4,0,0" />
             <TextBlock TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left" Margin="0,6,0,0" Foreground="DimGray"
                        Text="SondeHub blocks uploads from new software until it has checked sample data. Keep test mode on, send the logs below to support@sondehub.org (at least 30 minutes for each sonde type), and turn test mode off once SondeHub has allowed StratoTrace. Recordings replayed from file are never uploaded. Uploaded data is shared under CC BY-SA." />

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using StratoTrace.App.Services;
 
@@ -7,6 +8,23 @@ namespace StratoTrace.App.ViewModels;
 public sealed partial class MainWindowViewModel : ObservableObject
 {
     private readonly AppSettingsStore _settingsStore;
+    private readonly DispatcherTimer _saveTimer;
+
+    /// <summary>Radio and Decode settings that are saved, shortly after they change.</summary>
+    private static readonly HashSet<string> SavedRadioProperties =
+    [
+        nameof(RadioViewModel.SelectedDevice),
+        nameof(RadioViewModel.SelectedAntenna),
+        nameof(RadioViewModel.FrequencyMhz),
+        nameof(RadioViewModel.SampleRate),
+        nameof(RadioViewModel.Gain),
+        nameof(RadioViewModel.AutomaticGain),
+        nameof(RadioViewModel.FrequencyCorrectionPpm),
+        nameof(RadioViewModel.BiasTee),
+        nameof(RadioViewModel.CaptureDirectory),
+        nameof(RadioViewModel.BandStartMhz),
+        nameof(RadioViewModel.BandEndMhz),
+    ];
 
     public MainWindowViewModel(
         RadioViewModel radio,
@@ -22,6 +40,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Sondes = sondes;
         Settings = settings;
         _settingsStore = settingsStore;
+
+        // Saved shortly after a change, not only on close: a crash, log-off or shutdown does not
+        // close the window normally. The delay groups slider drags into one write.
+        _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _saveTimer.Tick += (_, _) =>
+        {
+            _saveTimer.Stop();
+            SaveSettings();
+        };
 
         var saved = settingsStore.Load();
         Settings.ApplySettings(saved);
@@ -49,10 +76,27 @@ public sealed partial class MainWindowViewModel : ObservableObject
             {
                 UpdateStatusText();
             }
+
+            if (e.PropertyName is { } name && SavedRadioProperties.Contains(name))
+            {
+                ScheduleSave();
+            }
         };
         Decode.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(DecodeViewModel.ActiveChannelCount) or nameof(DecodeViewModel.FrameCount))
+            {
+                UpdateStatusText();
+            }
+
+            if (e.PropertyName is nameof(DecodeViewModel.FrequencyMhz) or nameof(DecodeViewModel.SelectedSondeType))
+            {
+                ScheduleSave();
+            }
+        };
+        Settings.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(SettingsViewModel.SondeHubSummary))
             {
                 UpdateStatusText();
             }
@@ -75,12 +119,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Writes the current settings of every tab to disk.</summary>
     public void SaveSettings()
     {
+        _saveTimer.Stop();
         var settings = new AppSettings();
         settings = Settings.CaptureSettings(settings);
         settings = Radio.CaptureSettings(settings);
         settings = Decode.CaptureSettings(settings);
         settings = Map.CaptureSettings(settings);
         _settingsStore.Save(settings);
+    }
+
+    private void ScheduleSave()
+    {
+        _saveTimer.Stop();
+        _saveTimer.Start();
     }
 
     private void UpdateStatusText()
@@ -92,7 +143,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
             var n => $"decoding {n} sonde(s), {Decode.FrameCount} frame(s)",
         };
 
-        StatusText = $"{radio}  |  {decoding}";
+        // SondeHub problems show here too, not only on the Settings tab.
+        var sondeHub = Settings.SondeHubSummary is { } summary ? $"  |  {summary}" : string.Empty;
+
+        StatusText = $"{radio}  |  {decoding}{sondeHub}";
     }
 
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)

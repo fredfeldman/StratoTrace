@@ -21,6 +21,9 @@ public sealed class SondeHubUploaderTests : IDisposable
         TestMode = true,
     };
 
+    /// <summary>Test mode off: the station listing is only sent then.</summary>
+    private static readonly SondeHubStation LiveStation = Station with { TestMode = false };
+
     /// <summary>Records every request and answers with the queued status codes (200 when empty).</summary>
     private sealed class FakeHandler : HttpMessageHandler
     {
@@ -65,7 +68,7 @@ public sealed class SondeHubUploaderTests : IDisposable
     {
         var handler = new FakeHandler();
         await using var uploader = Create(handler);
-        uploader.Configure(enabled: true, shareStation: true, Station);
+        uploader.Configure(enabled: true, shareStation: true, LiveStation);
 
         uploader.Enqueue(Frame(1), 404.8);
         uploader.Enqueue(Frame(2), 404.8);
@@ -197,7 +200,7 @@ public sealed class SondeHubUploaderTests : IDisposable
     {
         var handler = new FakeHandler();
         await using var uploader = Create(handler);
-        uploader.Configure(true, shareStation: false, Station);
+        uploader.Configure(true, shareStation: false, LiveStation);
 
         await uploader.FlushAsync();
 
@@ -210,12 +213,58 @@ public sealed class SondeHubUploaderTests : IDisposable
     {
         var handler = new FakeHandler();
         await using var uploader = Create(handler);
-        uploader.Configure(true, true, Station);
+        uploader.Configure(true, true, LiveStation);
 
         await uploader.FlushAsync();
         await uploader.FlushAsync();
 
         Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task TestMode_DoesNotListTheStation()
+    {
+        // The listing has no test flag, so it would publish the user's position for real.
+        var handler = new FakeHandler();
+        await using var uploader = Create(handler);
+        uploader.Configure(true, shareStation: true, Station);
+
+        uploader.Enqueue(Frame(1), null);
+        await uploader.FlushAsync();
+
+        Assert.DoesNotContain(handler.Requests, r => r.Uri == SondeHubUploader.ListenerEndpoint);
+        Assert.Single(handler.Requests, r => r.Uri == SondeHubUploader.TelemetryEndpoint);
+    }
+
+    [Fact]
+    public async Task ARefusedStationListing_IsReported()
+    {
+        var handler = new FakeHandler { ResponseBody = """{"message":"bad position"}""" };
+        handler.Responses.Enqueue(HttpStatusCode.BadRequest);
+        await using var uploader = Create(handler);
+        uploader.Configure(true, true, LiveStation);
+
+        await uploader.FlushAsync();
+
+        Assert.False(uploader.LastStatus!.Succeeded);
+        Assert.Contains("bad position", uploader.LastStatus.Message);
+    }
+
+    [Fact]
+    public async Task HeldBackFrames_SayWhy()
+    {
+        // With every frame held back no upload happens, so this is the only sign of the cause.
+        var handler = new FakeHandler();
+        await using var uploader = Create(handler);
+        uploader.Configure(true, true, Station);
+        var raised = 0;
+        uploader.CountsChanged += (_, _) => raised++;
+
+        uploader.Enqueue(Frame(1) with { IsEncrypted = true }, null);
+
+        Assert.Equal(1, raised);
+        Assert.False(string.IsNullOrWhiteSpace(uploader.LastHeldBackReason));
+        await Task.CompletedTask;
     }
 
     [Fact]

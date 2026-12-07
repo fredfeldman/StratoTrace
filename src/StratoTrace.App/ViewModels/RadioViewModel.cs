@@ -41,6 +41,16 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     private Task? _pumpTask;
     private double[] _sampleRateOptions = [2.048e6];
     private string? _preferredDeviceString;
+
+    // The live radio's frequency and rate while a replay or the simulator has taken them over,
+    // so they are restored afterwards and are what gets saved.
+    private double? _liveFrequencyMhz;
+    private double? _liveSampleRate;
+
+    // A sonde frequency asked for before the radio was open. Whether it must be moved off the
+    // centre spike is only known once the radio's capabilities are.
+    private double? _pendingSondeMhz;
+    private bool _tuningToSonde;
     private volatile bool _spectrumDirty;
 
     public RadioViewModel(
@@ -61,11 +71,13 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
         // A sonde is only a few kHz wide, so centring the radio on it is valid, except on radios
         // with a DC spike at the centre: there, park the sonde off to one side.
-        tuning.TuneRequested += (_, e) => FrequencyMhz = CenterFor(e.FrequencyMhz);
+        tuning.TuneRequested += (_, e) => TuneToSonde(e.FrequencyMhz);
 
         // A band sweep retunes the radio, which would cut every running decoder off its sonde.
         decoders.ChannelsChanged += (_, _) =>
             App.Current?.Dispatcher.InvokeAsync(ScanBandCommand.NotifyCanExecuteChanged);
+
+        Candidates.CollectionChanged += (_, _) => DecodeAllCandidatesCommand.NotifyCanExecuteChanged();
 
         SpectrumDb = new double[FftSize];
         Waterfall = new double[WaterfallRows, FftSize];
@@ -182,12 +194,39 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         nameof(StopCommand),
         nameof(StartRecordingCommand),
         nameof(ScanCommand),
-        nameof(ScanBandCommand))]
+        nameof(ScanBandCommand),
+        nameof(RefreshDevicesCommand),
+        nameof(DecodeCandidateCommand),
+        nameof(DecodeAllCandidatesCommand))]
     private bool _isStreaming;
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(StartRecordingCommand), nameof(StopRecordingCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StartRecordingCommand), nameof(StopRecordingCommand), nameof(ScanBandCommand))]
+    [NotifyPropertyChangedFor(nameof(CanRetune), nameof(RetuneBlockedReason))]
     private bool _isRecording;
+
+    /// <summary>True while a recording or the simulator is the source rather than a radio.</summary>
+    [ObservableProperty]
+    private bool _isReplaying;
+
+    /// <summary>True while a recording is replayed: it holds one fixed window, so it can't be retuned.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ScanBandCommand))]
+    [NotifyPropertyChangedFor(nameof(CanRetune), nameof(RetuneBlockedReason))]
+    private bool _isPlayingRecording;
+
+    /// <summary>
+    /// The frequency can be changed: not while recording (the file holds one centre frequency),
+    /// sweeping (the sweep owns the tuning) or replaying (a recording can't be retuned).
+    /// </summary>
+    public bool CanRetune => !IsRecording && !IsScanningBand && !IsPlayingRecording;
+
+    /// <summary>Why the frequency can't be changed now, for the status line and tooltip.</summary>
+    public string? RetuneBlockedReason =>
+        IsRecording ? "Stop recording before retuning: a recording holds one centre frequency."
+        : IsScanningBand ? "Wait for the band sweep to finish, or cancel it, before retuning."
+        : IsPlayingRecording ? "A recording can't be retuned: it holds only the window it was recorded with."
+        : null;
 
     [ObservableProperty]
     private string _recordingStatus = "Not recording";
@@ -208,7 +247,8 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     private double _bandEndMhz = 406.0;
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(ScanBandCommand), nameof(CancelScanCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ScanBandCommand), nameof(CancelScanCommand), nameof(ScanCommand))]
+    [NotifyPropertyChangedFor(nameof(CanRetune), nameof(RetuneBlockedReason))]
     private bool _isScanningBand;
 
     [ObservableProperty]
@@ -217,10 +257,21 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty]
     private string _hardwareDescription = string.Empty;
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanStart))]
     private void RefreshDevices()
     {
+        // Keep the radio picked this session, not only the one saved at startup.
+        var current = SelectedDevice?.DeviceString ?? _preferredDeviceString;
         Devices.Clear();
+
+        if (_session.BackendProblem is { } problem)
+        {
+            _logger.LogWarning("No radio backend available: {Reason}", problem);
+            Status = "SoapySDR was not found, so no radio can be opened. Install PothosSDR (it includes " +
+                     "SoapySDR), or set STRATOTRACE_SOAPY_DIR to the folder holding SoapySDR.dll. " +
+                     "Replay and Simulate work without it.";
+            return;
+        }
 
         try
         {
@@ -229,11 +280,11 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
                 Devices.Add(device);
             }
 
-            SelectedDevice = Devices.FirstOrDefault(d => d.DeviceString == _preferredDeviceString)
+            SelectedDevice = Devices.FirstOrDefault(d => d.DeviceString == current)
                 ?? Devices.FirstOrDefault();
             Status = Devices.Count switch
             {
-                0 => "No SDR detected. Check the device is connected and its driver module is installed.",
+                0 => "No SDR detected. Check the radio is plugged in and its SoapySDR driver module is installed.",
                 1 => $"Found {Devices[0].Label}",
                 _ => $"Found {Devices.Count} devices",
             };
@@ -245,15 +296,19 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    private bool CanStart() => SelectedDevice is not null && !IsStreaming;
+    private bool CanStart() => !IsStreaming;
 
-    [RelayCommand(CanExecute = nameof(CanStart))]
+    private bool CanStartRadio() => SelectedDevice is not null && !IsStreaming;
+
+    [RelayCommand(CanExecute = nameof(CanStartRadio))]
     private async Task StartAsync()
     {
         if (SelectedDevice is null)
         {
             return;
         }
+
+        RestoreLiveSettings();
 
         try
         {
@@ -289,10 +344,19 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     {
         _renderTimer.Stop();
 
+        // A scan still collecting spectra must not finish silently after the next start.
+        _scanFramesRemaining = 0;
+        _scanFramesCollected = 0;
+        _bandScanCts?.Cancel();
+
         if (IsRecording)
         {
             await StopRecordingAsync();
         }
+
+        // Decoders read the radio's samples; with the radio stopped they would sit at "Decoding"
+        // with nothing to decode.
+        await _decoders.StopAllAsync();
 
         if (_pumpCts is not null)
         {
@@ -325,7 +389,37 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
         IsStreaming = false;
         SignalMarkers = [];
+        if (IsReplaying)
+        {
+            IsReplaying = false;
+            IsPlayingRecording = false;
+            HardwareDescription = string.Empty;
+        }
+
+        RestoreLiveSettings();
         Status = "Stopped";
+    }
+
+    /// <summary>Keeps the live radio's frequency and rate before a replay or simulation replaces them.</summary>
+    private void RememberLiveSettings()
+    {
+        _liveFrequencyMhz ??= FrequencyMhz;
+        _liveSampleRate ??= SampleRate;
+    }
+
+    private void RestoreLiveSettings()
+    {
+        if (_liveFrequencyMhz is { } frequency)
+        {
+            _liveFrequencyMhz = null;
+            FrequencyMhz = frequency;
+        }
+
+        if (_liveSampleRate is { } rate)
+        {
+            _liveSampleRate = null;
+            SampleRate = rate;
+        }
     }
 
     private bool CanStartRecording() => IsStreaming && !IsRecording;
@@ -370,6 +464,8 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     {
         _recordingTimer.Stop();
 
+        // The note is written when the recording ends, so one typed after Record is kept.
+        _recorder.Note = string.IsNullOrWhiteSpace(CaptureNote) ? null : CaptureNote;
         var path = await _recorder.StopAsync();
 
         IsRecording = false;
@@ -385,7 +481,9 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     /// Averages several spectra and looks for sonde carriers in the tuned window. Radiosondes are
     /// 2-FSK, so a matched tone pair identifies one far more reliably than a single peak.
     /// </summary>
-    [RelayCommand(CanExecute = nameof(CanStop))]
+    private bool CanScanWindow() => IsStreaming && !IsScanningBand;
+
+    [RelayCommand(CanExecute = nameof(CanScanWindow))]
     private void Scan()
     {
         Array.Clear(_scanAccumulator);
@@ -406,13 +504,44 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
+        if (RetuneBlockedReason is { } blocked)
+        {
+            Status = blocked;
+            return;
+        }
+
         var sondeType = candidate.SondeType ?? SondeType.Rs41;
         _tuning.RequestTune(candidate.FrequencyHz / 1e6, sondeType);
         Status = $"Tuned to {sondeType} candidate at {candidate.FrequencyHz / 1e6:F4} MHz";
     }
 
+    /// <summary>
+    /// Tunes the radio for a sonde, from Tune here or Tune to sonde. Before the radio is open
+    /// the offset off a DC spike can't be worked out yet, so it is applied when the radio starts.
+    /// </summary>
+    private void TuneToSonde(double sondeMhz)
+    {
+        if (RetuneBlockedReason is { } blocked)
+        {
+            Status = blocked;
+            return;
+        }
+
+        _tuningToSonde = true;
+        try
+        {
+            FrequencyMhz = CenterFor(sondeMhz);
+        }
+        finally
+        {
+            _tuningToSonde = false;
+        }
+
+        _pendingSondeMhz = _device is null ? sondeMhz : null;
+    }
+
     /// <summary>Decodes a candidate in place — no retuning, so other channels keep running.</summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanStop))]
     private async Task DecodeCandidateAsync(CarrierCandidate? candidate)
     {
         if (candidate is null)
@@ -423,22 +552,25 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         var sondeType = await EnsureClassifiedAsync(candidate);
         if (sondeType is null)
         {
-            Status = $"Could not identify the signal at {candidate.FrequencyHz / 1e6:F4} MHz; " +
-                     "choose a decoder on the Decode tab.";
+            Status = $"Could not identify the signal at {candidate.FrequencyHz / 1e6:F4} MHz: " +
+                     $"{_decoders.LastFailure ?? "no sonde recognised"} You can choose a decoder on the Decode tab.";
             return;
         }
 
         var channel = await _decoders.StartChannelAsync(sondeType.Value, candidate.FrequencyHz / 1e6);
         Status = channel is not null
             ? channel.Warning ?? $"Decoding {sondeType.Value} at {candidate.FrequencyHz / 1e6:F4} MHz ({_decoders.Channels.Count} active)"
-            : $"Could not decode {candidate.FrequencyHz / 1e6:F4} MHz as {sondeType.Value}";
+            : $"Could not decode {candidate.FrequencyHz / 1e6:F4} MHz as {sondeType.Value}: {_decoders.LastFailure ?? "unknown error"}";
     }
 
+    private bool CanDecodeAll() => IsStreaming && Candidates.Count > 0;
+
     /// <summary>Starts a decoder for every candidate that fits in the tuned window.</summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanDecodeAll))]
     private async Task DecodeAllCandidatesAsync()
     {
         var started = 0;
+        string? firstFailure = null;
         var candidates = Candidates.ToArray();
 
         // Classification records a few seconds of each signal; do them together off the one stream.
@@ -457,11 +589,18 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             {
                 started++;
             }
+            else
+            {
+                firstFailure ??= _decoders.LastFailure;
+            }
         }
 
+        var identified = types.Count(type => type is not null);
         Status = started > 0
             ? $"Started {started} decoder(s); {_decoders.Channels.Count} active"
-            : "No classified candidates could be decoded.";
+            : identified == 0
+                ? $"None of the {candidates.Length} signal(s) was recognised as a sonde. Choose a decoder on the Decode tab to try one anyway."
+                : $"No decoder could be started: {firstFailure ?? "unknown error"}";
     }
 
     /// <summary>
@@ -524,7 +663,8 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         });
     }
 
-    private bool CanScanBand() => IsStreaming && !IsScanningBand && !_decoders.IsDecoding;
+    private bool CanScanBand() =>
+        IsStreaming && !IsScanningBand && !IsRecording && !IsPlayingRecording && !_decoders.IsDecoding;
 
     /// <summary>
     /// Sweeps the whole band by retuning across it. Reception is interrupted while this runs, so
@@ -533,6 +673,13 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand(CanExecute = nameof(CanScanBand))]
     private async Task ScanBandAsync()
     {
+        if (BandEndMhz <= BandStartMhz)
+        {
+            Status = $"The band end ({BandEndMhz:F3} MHz) must be above its start ({BandStartMhz:F3} MHz).";
+            return;
+        }
+
+        _scanFramesRemaining = 0;
         _bandScanCts = new CancellationTokenSource();
         IsScanningBand = true;
         ScanProgress = 0;
@@ -621,6 +768,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         try
         {
             await StopAsync();
+            RememberLiveSettings();
 
             // Keep to a rate a real receiver would use; very high rates cost CPU to synthesise.
             var rate = SampleRate is >= 250_000 and <= 2_500_000 ? SampleRate : 1_000_000;
@@ -628,6 +776,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             _spectrumFeed = _session.Subscribe();
             var simulator = await _session.StartSimulationAsync(choice.Profiles, FrequencyMhz * 1e6, rate);
             _device = simulator;
+            IsReplaying = true;
 
             SampleRate = simulator.SampleRate;
             HardwareDescription =
@@ -690,9 +839,12 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         try
         {
             await StopAsync();
+            RememberLiveSettings();
 
             _spectrumFeed = _session.Subscribe();
             _device = await _session.StartReplayAsync(path);
+            IsReplaying = true;
+            IsPlayingRecording = true;
 
             FrequencyMhz = _device.CenterFrequency / 1e6;
             SampleRate = _device.SampleRate;
@@ -742,8 +894,8 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     {
         DeviceString = SelectedDevice?.DeviceString ?? _preferredDeviceString,
         Antenna = SelectedAntenna,
-        FrequencyMhz = FrequencyMhz,
-        SampleRate = SampleRate,
+        FrequencyMhz = _liveFrequencyMhz ?? FrequencyMhz,
+        SampleRate = _liveSampleRate ?? SampleRate,
         Gain = Gain,
         AutomaticGain = AutomaticGain,
         FrequencyCorrectionPpm = FrequencyCorrectionPpm,
@@ -758,8 +910,32 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             ? $"Recording {_recorder.Duration:hh\\:mm\\:ss}  |  {_recorder.BytesWritten / 1024d / 1024d:F1} MB"
             : "Not recording";
 
-    partial void OnFrequencyMhzChanged(double value) =>
-        Apply(device => device.SetCenterFrequency(device.Capabilities.FrequencyRange.Clamp(value * 1e6)));
+    partial void OnFrequencyMhzChanged(double value)
+    {
+        if (!_tuningToSonde)
+        {
+            _pendingSondeMhz = null;
+        }
+
+        var device = _device;
+        if (device is null || IsPlayingRecording)
+        {
+            return;
+        }
+
+        var range = device.Capabilities.FrequencyRange;
+        var clamped = range.Clamp(value * 1e6) / 1e6;
+        if (Math.Abs(clamped - value) > 1e-9)
+        {
+            // Show the frequency actually tuned, not the one typed, and say why.
+            FrequencyMhz = clamped;
+            Status = $"{value:F4} MHz is outside this radio's range ({range.Minimum / 1e6:F3}-" +
+                     $"{range.Maximum / 1e6:F3} MHz); tuned to {clamped:F4} MHz.";
+            return;
+        }
+
+        Apply(d => d.SetCenterFrequency(value * 1e6));
+    }
 
     partial void OnGainChanged(double value)
     {
@@ -885,7 +1061,30 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     private void ApplySettings(IRadioDevice device)
     {
         device.SetSampleRate(SampleRate);
-        device.SetCenterFrequency(device.Capabilities.FrequencyRange.Clamp(FrequencyMhz * 1e6));
+
+        // Tune here or Tune to sonde used before Start: now the radio is known, keep the sonde
+        // off its DC spike, as those buttons do when the radio is running.
+        if (_pendingSondeMhz is { } sondeMhz)
+        {
+            _pendingSondeMhz = null;
+            if (!device.Capabilities.SupportsDcOffsetCorrection)
+            {
+                var offsetHz = Math.Min(device.SampleRate * DcAvoidanceFraction, MaxDcAvoidanceHz);
+                _tuningToSonde = true;
+                try
+                {
+                    FrequencyMhz = sondeMhz - offsetHz / 1e6;
+                }
+                finally
+                {
+                    _tuningToSonde = false;
+                }
+            }
+        }
+
+        var centerHz = device.Capabilities.FrequencyRange.Clamp(FrequencyMhz * 1e6);
+        device.SetCenterFrequency(centerHz);
+        FrequencyMhz = centerHz / 1e6;
 
         if (device.Capabilities.SupportsAutomaticGain)
         {

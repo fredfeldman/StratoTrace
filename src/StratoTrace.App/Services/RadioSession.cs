@@ -50,6 +50,9 @@ public sealed class RadioSession : IAsyncDisposable
 
     public IReadOnlyList<RadioDeviceInfo> Enumerate() => _registry.Enumerate();
 
+    /// <summary>Why no radio can be looked for at all (SoapySDR missing); null when one can.</summary>
+    public string? BackendProblem => _registry.UnavailableReason;
+
     /// <summary>Adds a consumer of the live IQ stream. Blocks handed out must be disposed.</summary>
     public ChannelReader<IqBlock> Subscribe(int capacity = 8) => _distributor.Subscribe(capacity);
 

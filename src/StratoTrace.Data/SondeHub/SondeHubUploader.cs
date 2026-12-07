@@ -69,6 +69,19 @@ public sealed class SondeHubUploader : IAsyncDisposable
     /// <summary>Raised after each upload attempt, on a background thread.</summary>
     public event EventHandler<SondeHubUploadStatus>? StatusChanged;
 
+    /// <summary>
+    /// Raised, at most every few seconds, when frames are held back, on the decoding thread. With
+    /// every frame held back no upload is attempted, so <see cref="StatusChanged"/> never fires.
+    /// </summary>
+    public event EventHandler? CountsChanged;
+
+    private static readonly TimeSpan CountsChangedInterval = TimeSpan.FromSeconds(5);
+    private DateTimeOffset _lastCountsChanged = DateTimeOffset.MinValue;
+    private volatile string? _lastHeldBackReason;
+
+    /// <summary>Why the most recent frame was held back, or null if none has been.</summary>
+    public string? LastHeldBackReason => _lastHeldBackReason;
+
     private long _framesUploaded;
     private long _framesRejected;
 
@@ -131,6 +144,30 @@ public sealed class SondeHubUploader : IAsyncDisposable
             Interlocked.Increment(ref _framesRejected);
             _logger.LogDebug("Not uploading {Serial} frame {Frame} to SondeHub: {Reason}",
                 frame.SerialNumber, frame.FrameNumber, rejection);
+
+            var changed = _lastHeldBackReason != rejection;
+            _lastHeldBackReason = rejection;
+            var now = _time.GetUtcNow();
+            bool notify;
+            lock (_gate)
+            {
+                notify = changed || now - _lastCountsChanged >= CountsChangedInterval;
+                if (notify)
+                {
+                    _lastCountsChanged = now;
+                }
+            }
+
+            if (changed)
+            {
+                _logger.LogInformation("Holding back {Serial} frames from SondeHub: {Reason}", frame.SerialNumber, rejection);
+            }
+
+            if (notify)
+            {
+                CountsChanged?.Invoke(this, EventArgs.Empty);
+            }
+
             return;
         }
 
@@ -187,7 +224,9 @@ public sealed class SondeHubUploader : IAsyncDisposable
                   && (_listenerDirty || _time.GetUtcNow() - _lastListenerUpload >= ListenerInterval);
         }
 
-        if (due && station is not null)
+        // Test mode promises nothing is published. Listener uploads have no test flag, so the
+        // station is only listed once test mode is off.
+        if (due && station is not null && !station.TestMode)
         {
             await UploadListenerAsync(station, cancellationToken).ConfigureAwait(false);
         }
@@ -292,12 +331,14 @@ public sealed class SondeHubUploader : IAsyncDisposable
                     _listenerDirty = false;
                 }
 
-                _logger.LogInformation("Station details uploaded to SondeHub");
+                Report(true, share && station.Position is not null
+                    ? "Station listed on the SondeHub map"
+                    : "Station details sent (no position)");
             }
             else
             {
                 var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                _logger.LogWarning("SondeHub refused station details: {Code} {Body}", (int)response.StatusCode, Summarise(text));
+                Report(false, $"SondeHub refused the station details: {(int)response.StatusCode} {Summarise(text)}");
 
                 // Do not retry a refusal every 15 s; wait for the normal interval or a settings change.
                 lock (_gate)
@@ -310,7 +351,7 @@ public sealed class SondeHubUploader : IAsyncDisposable
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException
                                    && !cancellationToken.IsCancellationRequested)
         {
-            _logger.LogWarning(ex, "Could not upload station details to SondeHub");
+            Report(false, $"Could not send the station details: {ex.Message}");
         }
     }
 

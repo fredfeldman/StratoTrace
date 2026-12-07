@@ -56,6 +56,11 @@ public sealed class DecoderProcessHost : IAsyncDisposable
 
     public int FramesDecoded { get; private set; }
 
+    private int _gaveUp;
+
+    /// <summary>True once the decoder crashed too often in a row and is no longer restarted.</summary>
+    public bool HasGivenUp => Volatile.Read(ref _gaveUp) != 0;
+
     /// <summary>Lines the decoder wrote to stderr that could not be parsed, for diagnostics.</summary>
     public event EventHandler<string>? DiagnosticReceived;
 
@@ -338,6 +343,7 @@ public sealed class DecoderProcessHost : IAsyncDisposable
         {
             _logger.LogError(
                 "{Type} decoder failed {Max} times in a row; giving up", _options.SondeType, _options.MaxRestarts);
+            Volatile.Write(ref _gaveUp, 1);
 
             // Let the readers drain what the decoder wrote before it died, then complete.
             _restartTask = Task.Run(async () =>

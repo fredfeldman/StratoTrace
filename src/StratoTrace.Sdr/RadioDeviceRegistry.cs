@@ -32,6 +32,24 @@ public sealed class RadioDeviceRegistry
         }
     }
 
+    /// <summary>
+    /// Null when at least one backend can look for radios; otherwise why none can, such as
+    /// SoapySDR not being installed. "No radio found" would then send the user to the wrong fix.
+    /// </summary>
+    public string? UnavailableReason
+    {
+        get
+        {
+            if (_factories.Any(factory => factory.IsAvailable))
+            {
+                return null;
+            }
+
+            var reasons = string.Join(" ", _factories.Select(factory => factory.UnavailableReason).OfType<string>());
+            return reasons.Length > 0 ? reasons : "No radio backend is installed.";
+        }
+    }
+
     public IReadOnlyList<RadioDeviceInfo> Enumerate()
     {
         var devices = new List<RadioDeviceInfo>();

@@ -18,6 +18,8 @@ public sealed class SoapyRadioDeviceFactory : IRadioDeviceFactory
 
     public bool IsAvailable => SoapyRuntime.IsAvailable;
 
+    public string? UnavailableReason => IsAvailable ? null : SoapyRuntime.FailureReason;
+
     public IReadOnlyList<RadioDeviceInfo> Enumerate()
     {
         if (!IsAvailable)
