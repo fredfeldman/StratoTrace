@@ -128,7 +128,7 @@ public sealed partial class DecodeViewModel : ObservableObject, IAsyncDisposable
 
         SelectedChannel = channel;
         RefreshCommandState();
-        Status = $"Decoding {_decoders.Channels.Count} sonde(s)";
+        Status = channel.Warning ?? $"Decoding {_decoders.Channels.Count} sonde(s)";
     }
 
     private bool CanStopSelected() => SelectedChannel is not null;

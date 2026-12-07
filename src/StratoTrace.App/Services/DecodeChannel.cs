@@ -42,6 +42,9 @@ public sealed partial class DecodeChannel : ObservableObject, IAsyncDisposable
 
     public double FrequencyMhz { get; }
 
+    /// <summary>Why this channel may not decode, found when it started (e.g. on the centre spike).</summary>
+    public string? Warning { get; init; }
+
     public string DecoderPath { get; }
 
     public DateTimeOffset StartedAt { get; private set; }
@@ -97,7 +100,7 @@ public sealed partial class DecodeChannel : ObservableObject, IAsyncDisposable
         _collectTask = Task.Run(() => CollectAsync(pipeline, token), token);
 
         IsRunning = true;
-        Status = "Waiting for frames";
+        Status = Warning is null ? "Waiting for frames" : "Waiting for frames (on the radio's centre spike)";
     }
 
     /// <summary>Refreshed on a timer by the owner so all channels update together.</summary>

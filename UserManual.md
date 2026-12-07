@@ -1,6 +1,6 @@
 # StratoTrace User Manual
 
-Version 1.0.0
+Version 1.0.1
 
 StratoTrace receives weather-balloon radiosondes with a software-defined radio (SDR), decodes their telemetry, and tracks each flight on a map. It can decode several sondes at once, predicts where each one will land, keeps a catalogue of every sonde it has heard, and can share what it receives with [SondeHub](https://tracker.sondehub.org).
 
@@ -39,7 +39,7 @@ You don't need .NET: the installer includes everything StratoTrace runs on.
 ## 2. Installing
 
 1. Install PothosSDR (or another SoapySDR) and, for SDRplay radios, the SDRplay API.
-2. Run `StratoTrace-1.0.0-Setup.exe`.
+2. Run `StratoTrace-1.0.1-Setup.exe`.
 3. Accept the licence (GPL-3.0), read the notes page, and choose where to install. The default is `C:\Program Files\StratoTrace`.
 4. Optionally tick **Create a desktop shortcut**, then finish. StratoTrace can start straight away.
 
@@ -166,10 +166,12 @@ The simulated sondes stay on fixed frequencies; retuning moves the window over t
 
 - **Sonde type:** the type to decode. Only types whose decoder is installed are listed.
 - **Frequency (MHz):** the sonde's frequency.
-- **Use radio centre:** copy the radio's centre frequency.
+- **Use radio centre:** copy the radio's centre frequency. On a HackRF, or another radio with a centre spike, a sonde is rarely there; see below.
 - **Add decoder:** start a decoder for this type and frequency, alongside any already running.
 - **Stop selected:** stop the decoder selected in the Active decoders list.
 - **Stop all:** stop every decoder.
+
+**Decoding on the centre spike.** On a radio without DC offset correction, such as the HackRF, the exact centre frequency carries the radio's own spike, which can hide a sonde completely. If you start a decoder within 10 kHz of the centre on such a radio, the decoder still starts, but the status line, **Decoder output** and the decoder's Status column warn you. If nothing decodes, retune so the sonde is at least 50 kHz off-centre; **Tune here** on the Radio tab does this for you.
 
 The radio must be running first, and the frequency must be inside the radio's window. StratoTrace runs up to half as many decoders as your PC has processor cores, between 2 and 8. It won't start a second decoder on a frequency that already has one.
 
@@ -378,6 +380,7 @@ To open `%LOCALAPPDATA%`, type it into the File Explorer address bar.
 | **"Channel limit reached"** | Stop a decoder you don't need. |
 | **"No decoder built for ..."** | The decoder for that type isn't installed. Reinstall StratoTrace. |
 | **The sonde is visible but won't decode** | Set the gain by hand (see [Getting good reception](#11-getting-good-reception)). Check **Decoder output** on the Decode tab for messages. Check the frequency matches the signal on the waterfall, using the mouse readout. |
+| **"Warning: ... is on the radio's centre frequency"** | The decoder is on the HackRF's centre spike, which is usually not a sonde. Find the sonde on the waterfall, then use **Tune here** or retune so it's at least 50 kHz off-centre. |
 | **Decoding stops when I retune** | Decoders only receive sondes inside the window. Retune back, or start new decoders for sondes in the new window. |
 | **The map is blank** | The map tiles need an internet connection. |
 | **No landing prediction** | The flight needs a few minutes of track first. Check **Predict landing** is ticked. |

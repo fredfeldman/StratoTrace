@@ -61,6 +61,20 @@ public sealed record RadioDeviceCapabilities
     public bool SupportsDcOffsetCorrection { get; init; }
 
     /// <summary>
+    /// How close to the centre a sonde must be to overlap the DC spike on a radio without DC
+    /// offset correction: the spike and its skirt (about 3 kHz) plus half a sonde's occupied
+    /// bandwidth (about 6 kHz). A sonde on the next 10 kHz channel is clear of it.
+    /// </summary>
+    public const double CentreSpikeHalfWidthHz = 10_000;
+
+    /// <summary>
+    /// Whether a signal at <paramref name="frequencyHz"/> sits on this radio's DC spike when it is
+    /// tuned to <paramref name="centerHz"/>, where the spike can hide a sonde completely.
+    /// </summary>
+    public bool IsOnCentreSpike(double centerHz, double frequencyHz) =>
+        !SupportsDcOffsetCorrection && Math.Abs(frequencyHz - centerHz) < CentreSpikeHalfWidthHz;
+
+    /// <summary>
     /// Lowest sample rate the hardware gives a clean signal at. Drivers often list rates below it
     /// that work but alias badly, so the rate choices start here.
     /// </summary>

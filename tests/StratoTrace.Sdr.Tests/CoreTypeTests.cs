@@ -115,6 +115,27 @@ public class ValueRangeTests
 
 public class RadioDeviceCapabilitiesTests
 {
+    [Theory]
+    [InlineData(404_800_000, true)]   // "Use radio centre": exactly on the spike
+    [InlineData(404_805_000, true)]   // a sonde 5 kHz off still overlaps it
+    [InlineData(404_791_000, true)]
+    [InlineData(404_810_000, false)]  // the next 10 kHz channel is clear
+    [InlineData(404_700_000, false)]
+    public void OnARadioWithoutDcCorrection_TheCentreIsFlagged(double frequencyHz, bool expected)
+    {
+        var hackRf = NewCapabilities() with { SupportsDcOffsetCorrection = false };
+
+        Assert.Equal(expected, hackRf.IsOnCentreSpike(404_800_000, frequencyHz));
+    }
+
+    [Fact]
+    public void ARadioThatCorrectsDc_HasNoCentreSpike()
+    {
+        var rspdx = NewCapabilities() with { SupportsDcOffsetCorrection = true };
+
+        Assert.False(rspdx.IsOnCentreSpike(404_800_000, 404_800_000));
+    }
+
     [Fact]
     public void MaxSampleRate_PrefersDiscreteList()
     {

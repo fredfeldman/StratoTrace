@@ -430,7 +430,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
         var channel = await _decoders.StartChannelAsync(sondeType.Value, candidate.FrequencyHz / 1e6);
         Status = channel is not null
-            ? $"Decoding {sondeType.Value} at {candidate.FrequencyHz / 1e6:F4} MHz ({_decoders.Channels.Count} active)"
+            ? channel.Warning ?? $"Decoding {sondeType.Value} at {candidate.FrequencyHz / 1e6:F4} MHz ({_decoders.Channels.Count} active)"
             : $"Could not decode {candidate.FrequencyHz / 1e6:F4} MHz as {sondeType.Value}";
     }
 

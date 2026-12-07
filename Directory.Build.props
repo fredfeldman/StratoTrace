@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <!-- The release version, for every assembly and the installer (installer/build-installer.ps1 reads it). -->
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Product>StratoTrace</Product>
     <Authors>Fredric Feldman</Authors>
     <Copyright>Copyright (C) 2026 Fredric Feldman. Licensed under GPL-3.0-or-later.</Copyright>

@@ -108,7 +108,10 @@ public sealed class MultiDecodeService : IAsyncDisposable
             }
 
             var channel = new DecodeChannel(
-                sondeType, frequencyMhz, executable, _session, OnTelemetryAsync, _logger);
+                sondeType, frequencyMhz, executable, _session, OnTelemetryAsync, _logger)
+            {
+                Warning = CentreSpikeWarning(frequencyMhz),
+            };
             channel.Diagnostic += (_, line) => Diagnostic?.Invoke(this, line);
 
             try
@@ -129,6 +132,12 @@ public sealed class MultiDecodeService : IAsyncDisposable
 
             _logger.LogInformation("Decoding {Type} at {Freq:F4} MHz ({Count} channel(s) active)",
                 sondeType, frequencyMhz, Channels.Count);
+
+            if (channel.Warning is { } warning)
+            {
+                _logger.LogWarning("{Warning}", warning);
+                Diagnostic?.Invoke(this, warning);
+            }
 
             return channel;
         }
@@ -245,6 +254,18 @@ public sealed class MultiDecodeService : IAsyncDisposable
             _session.Unsubscribe(feed);
         }
     }
+
+    /// <summary>
+    /// A decoder started on the centre of a radio without DC offset correction (HackRF) is
+    /// usually aimed at the radio's own spike, not a sonde: "Use radio centre" puts it there.
+    /// It still starts, as a strong sonde can decode there, but the user is told why it may not.
+    /// </summary>
+    private string? CentreSpikeWarning(double frequencyMhz) =>
+        _session.Device?.Capabilities.IsOnCentreSpike(_session.CenterFrequency, frequencyMhz * 1e6) == true
+            ? $"Warning: {frequencyMhz:F4} MHz is on the radio's centre frequency, where this radio has a DC spike " +
+              "that can hide a sonde. If nothing decodes, retune so the sonde is at least 50 kHz off-centre " +
+              "(\"Tune here\" on the Radio tab does this)."
+            : null;
 
     /// <summary>A sonde outside the tuned window cannot be extracted, however strong it is.</summary>
     private bool IsWithinWindow(double frequencyMhz, out string reason)
