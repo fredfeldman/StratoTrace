@@ -311,6 +311,29 @@ public class LandingPredictorTests
     }
 
     [Fact]
+    public void AFewSecondsOfFlightAreNotEnoughToPredict()
+    {
+        // Five frames a second apart: a climb rate and wind from these would swing wildly.
+        var track = new FlightTrack("V1", SondeType.Rs41);
+        for (var second = 0; second < 5; second++)
+        {
+            track.Add(new SondeTelemetry
+            {
+                Type = SondeType.Rs41,
+                SerialNumber = "V1",
+                FrameNumber = second,
+                Timestamp = DateTimeOffset.UnixEpoch.AddSeconds(second),
+                Latitude = 52.0,
+                Longitude = 13.0 + second * 0.0001,
+                AltitudeMeters = 1_000 + second * 5,
+                VerticalVelocity = 5,
+            });
+        }
+
+        Assert.Null(new LandingPredictor().Predict(track));
+    }
+
+    [Fact]
     public void ADescendingSondeIsPredictedDownwind()
     {
         // Wind blowing due east.

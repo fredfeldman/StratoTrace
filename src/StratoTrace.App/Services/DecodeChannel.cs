@@ -128,11 +128,37 @@ public sealed partial class DecodeChannel : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var elapsed = DateTimeOffset.UtcNow - StartedAt;
-        FrameRate = elapsed.TotalMinutes > 0.1 && FrameCount > 0
-            ? $"{FrameCount / elapsed.TotalMinutes:F1} /min"
+        // Over the last minute, not since the start: a sonde that has just gone out of range
+        // should show it now, not after an hour of averaging.
+        var now = DateTimeOffset.UtcNow;
+        while (_recentFrames.Count > 0 && now - _recentFrames.Peek() > RateWindow)
+        {
+            _recentFrames.Dequeue();
+        }
+
+        var window = now - StartedAt < RateWindow ? now - StartedAt : RateWindow;
+        FrameRate = window.TotalSeconds >= 10 && FrameCount > 0
+            ? $"{_recentFrames.Count / window.TotalMinutes:F1} /min"
             : "-";
+
+        if (_pipeline.IsOutsideWindow)
+        {
+            Status = "Waiting: outside the radio's tuned window";
+        }
+        else if (FrameCount > 0 && now - _lastFrameAt > SilentAfter)
+        {
+            Status = $"No frames for {(int)(now - _lastFrameAt).TotalMinutes} min {(now - _lastFrameAt).Seconds:D2} s";
+        }
+        else if (Status.StartsWith("Waiting: outside", StringComparison.Ordinal))
+        {
+            Status = FrameCount > 0 ? "Decoding" : "Waiting for frames";
+        }
     }
+
+    private static readonly TimeSpan RateWindow = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan SilentAfter = TimeSpan.FromSeconds(30);
+    private readonly Queue<DateTimeOffset> _recentFrames = new();
+    private DateTimeOffset _lastFrameAt;
 
     private async Task CollectAsync(SondePipeline pipeline, CancellationToken cancellationToken)
     {
@@ -166,6 +192,8 @@ public sealed partial class DecodeChannel : ObservableObject, IAsyncDisposable
         Latest = frame;
         FrameCount++;
         Status = "Decoding";
+        _lastFrameAt = DateTimeOffset.UtcNow;
+        _recentFrames.Enqueue(_lastFrameAt);
 
         if (!string.IsNullOrWhiteSpace(frame.SerialNumber))
         {

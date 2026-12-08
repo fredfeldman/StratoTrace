@@ -16,21 +16,23 @@
 
     <DockPanel Margin="8">
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-            <Label Content="Search" />
-            <TextBox Width="160" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=300}" />
+            <Label Content="_Search" Target="{Binding ElementName=SearchBox}" />
+            <TextBox x:Name="SearchBox" Width="160" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=300}" />
 
-            <Label Content="Type" Margin="12,0,0,0" />
-            <ComboBox Width="120" ItemsSource="{Binding TypeFilters}" SelectedItem="{Binding SelectedTypeFilter}" />
+            <Label Content="T_ype" Margin="12,0,0,0" Target="{Binding ElementName=TypeBox}" />
+            <ComboBox x:Name="TypeBox" Width="120" ItemsSource="{Binding TypeFilters}" SelectedItem="{Binding SelectedTypeFilter}" />
 
-            <CheckBox Content="Last 24h only" VerticalAlignment="Center" Margin="12,0,0,0"
+            <CheckBox Content="_Last 24h only" VerticalAlignment="Center" Margin="12,0,0,0"
                       IsChecked="{Binding RecentOnly}" />
 
-            <Button Content="Refresh" Margin="12,0,0,0" Padding="10,2" Command="{Binding RefreshCommand}" />
-            <Button Content="Tune to sonde" Margin="12,0,0,0" Padding="10,2"
-                    Command="{Binding TuneToSondeCommand}" />
+            <Button Content="_Refresh" Margin="12,0,0,0" Padding="10,2" Command="{Binding RefreshCommand}"
+                    ToolTip="The list also refreshes by itself every 30 seconds" />
+            <Button Content="_Tune to sonde" Margin="12,0,0,0" Padding="10,2"
+                    Command="{Binding TuneToSondeCommand}"
+                    ToolTip="Tune the radio and decoder to the selected sonde. Double-clicking a row does the same." />
         </WrapPanel>
 
-        <TextBlock DockPanel.Dock="Bottom" Margin="0,6,0,0" Foreground="#808080"
+        <TextBlock DockPanel.Dock="Bottom" Margin="0,6,0,0" Style="{StaticResource Hint}"
                    TextWrapping="Wrap" Text="{Binding Status}" />
 
         <Grid>
@@ -41,12 +43,16 @@
 
             <DataGrid Grid.Column="0" ItemsSource="{Binding Sondes}" SelectedItem="{Binding SelectedSonde}"
                       AutoGenerateColumns="False" IsReadOnly="True" FontFamily="Consolas" FontSize="11"
-                      GridLinesVisibility="Horizontal" HeadersVisibility="Column">
+                      GridLinesVisibility="Horizontal" HeadersVisibility="Column"
+                      AutomationProperties.Name="Sondes heard">
+                <DataGrid.InputBindings>
+                    <MouseBinding Gesture="LeftDoubleClick" Command="{Binding TuneToSondeCommand}" />
+                </DataGrid.InputBindings>
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Serial" Binding="{Binding SerialNumber}" Width="100" />
                     <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="70" />
                     <DataGridTextColumn Header="MHz" Binding="{Binding FrequencyMhz, StringFormat=F3}" Width="70" />
-                    <DataGridTextColumn Header="Last heard" Binding="{Binding LastHeard, StringFormat=g}" Width="120" />
+                    <DataGridTextColumn Header="Last heard" Binding="{Binding LastHeard, Converter={StaticResource LocalTime}, ConverterParameter=g}" Width="120" />
                     <DataGridTextColumn Header="Frames" Binding="{Binding FrameCount}" Width="55" />
                     <DataGridTextColumn Header="{Binding Source={x:Static services:DisplayPreferences.Current}, Path=AltitudeUnit}" HeaderStringFormat="Alt ({0})" Width="70">
                         <DataGridTextColumn.Binding>
@@ -92,16 +98,20 @@
 
             <DockPanel Grid.Column="1" Margin="8,0,0,0">
                 <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
-                    <Label Content="Region" />
-                    <ComboBox Width="140" ItemsSource="{Binding Regions}" SelectedItem="{Binding SelectedRegion}" />
+                    <Label Content="Re_gion" Target="{Binding ElementName=RegionBox}" />
+                    <ComboBox x:Name="RegionBox" Width="140" ItemsSource="{Binding Regions}" SelectedItem="{Binding SelectedRegion}" />
                 </WrapPanel>
 
-                <Button DockPanel.Dock="Bottom" Content="Tune to channel" Margin="0,4,0,0" Padding="10,3"
+                <Button DockPanel.Dock="Bottom" Content="Tune to c_hannel" Margin="0,4,0,0" Padding="10,3"
                         Command="{Binding TuneToPlanEntryCommand}" />
 
                 <DataGrid ItemsSource="{Binding FrequencyPlan}" SelectedItem="{Binding SelectedPlanEntry}"
                           AutoGenerateColumns="False" IsReadOnly="True" FontFamily="Consolas" FontSize="11"
-                          GridLinesVisibility="Horizontal" HeadersVisibility="Column">
+                          GridLinesVisibility="Horizontal" HeadersVisibility="Column"
+                          AutomationProperties.Name="Frequency plan">
+                    <DataGrid.InputBindings>
+                        <MouseBinding Gesture="LeftDoubleClick" Command="{Binding TuneToPlanEntryCommand}" />
+                    </DataGrid.InputBindings>
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="MHz" Binding="{Binding FrequencyMhz, StringFormat=F3}" Width="70" />
                         <DataGridTextColumn Header="Expected" Binding="{Binding ExpectedType}" Width="*" />

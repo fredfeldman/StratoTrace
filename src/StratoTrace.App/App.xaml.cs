@@ -23,9 +23,20 @@ public partial class App : Application
 {
     private IHost? _host;
 
+    /// <summary>Where the log files are written.</summary>
+    public static string LogDirectory { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "StratoTrace",
+        "logs");
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // Errors outside the UI thread: a decoder, radio or upload task. Without these they would
+        // end the app with nothing in the log, or vanish without trace.
+        AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
+        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
         // WPF reads and writes numbers in en-US unless told otherwise, so "59,33" typed by a user
         // whose Windows uses a decimal comma would be refused. Use the user's own format, as the
@@ -43,6 +54,12 @@ public partial class App : Application
             Log.Information("Rename migration: {Note}", note);
         }
 
+        var problems = new List<string>();
+        if (migrationNotes.Any(note => note.StartsWith("Could not", StringComparison.Ordinal)))
+        {
+            problems.Add("Some data from the old RadioSonde name could not be moved; see the log");
+        }
+
         _host = Host.CreateDefaultBuilder()
             .UseSerilog()
             .ConfigureServices(ConfigureServices)
@@ -51,10 +68,22 @@ public partial class App : Application
         _host.Start();
         _host.Services.GetRequiredService<FlightSessionLogger>();
 
-        InitializeDatabase();
+        if (InitializeDatabase() is { } databaseProblem)
+        {
+            problems.Add(databaseProblem);
+            _host.Services.GetRequiredService<SondesViewModel>().DatabaseProblem =
+                $"{databaseProblem}. Decoding, the map and SondeHub still work. Details are in the log ({LogDirectory}).";
+        }
 
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         SessionEnding += OnSessionEnding;
+
+        // Problems at startup show in the status bar, not only in the log.
+        if (problems.Count > 0)
+        {
+            _host.Services.GetRequiredService<MainWindowViewModel>().StartupProblem = string.Join("; ", problems);
+        }
+
         _host.Services.GetRequiredService<MainWindow>().Show();
     }
 
@@ -77,18 +106,21 @@ public partial class App : Application
         Log.CloseAndFlush();
     }
 
-    private void InitializeDatabase()
+    /// <summary>Opens or upgrades the sonde catalogue; returns what went wrong, or null.</summary>
+    private string? InitializeDatabase()
     {
         try
         {
             using var scope = _host!.Services.CreateScope();
             scope.ServiceProvider.GetRequiredService<DatabaseInitializer>()
                 .InitializeAsync().GetAwaiter().GetResult();
+            return null;
         }
         catch (Exception ex)
         {
             // A broken catalogue must not stop the radio from working.
             Log.Error(ex, "Database initialisation failed; the Sondes tab will be unavailable");
+            return $"The sonde catalogue could not be opened ({ex.GetBaseException().Message})";
         }
     }
 
@@ -132,10 +164,7 @@ public partial class App : Application
 
     private static void ConfigureLogging()
     {
-        var logDirectory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "StratoTrace",
-            "logs");
+        var logDirectory = LogDirectory;
 
         Log.Logger = new LoggerConfiguration()
             .MinimumLevel.Debug()
@@ -191,8 +220,61 @@ public partial class App : Application
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         Log.Fatal(e.Exception, "Unhandled UI exception");
-        MessageBox.Show(e.Exception.Message, "StratoTrace", MessageBoxButton.OK, MessageBoxImage.Error);
         e.Handled = true;
+        ReportError(e.Exception, stillRunning: true);
+    }
+
+    private void OnDomainUnhandledException(object sender, UnhandledExceptionEventArgs e)
+    {
+        // The process ends after this; get the error into the log first.
+        Log.Fatal(e.ExceptionObject as Exception, "Unhandled exception on a background thread");
+        Log.CloseAndFlush();
+        if (e.ExceptionObject is Exception ex)
+        {
+            try
+            {
+                Dispatcher.Invoke(() => ReportError(ex, stillRunning: false));
+            }
+            catch
+            {
+                // Nothing more can be done; the log has it.
+            }
+        }
+    }
+
+    private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
+    {
+        // A background task failed and nothing waited for it. Log it, and keep running.
+        Log.Error(e.Exception, "Unobserved background task error");
+        e.SetObserved();
+    }
+
+    /// <summary>Tells the user what went wrong and where the details are, offering the log folder.</summary>
+    private static void ReportError(Exception ex, bool stillRunning)
+    {
+        var answer = MessageBox.Show(
+            $"Something went wrong: {ex.GetBaseException().Message}\n\n" +
+            (stillRunning
+                ? "StratoTrace is still running, but what you were doing may not have finished. "
+                : "StratoTrace has to close. ") +
+            $"The details are in the log in:\n{LogDirectory}\n\n" +
+            "Open the log folder? Sending the latest log with a bug report helps get it fixed.",
+            "StratoTrace",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Error,
+            MessageBoxResult.No);
+        if (answer == MessageBoxResult.Yes)
+        {
+            try
+            {
+                Directory.CreateDirectory(LogDirectory);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(LogDirectory) { UseShellExecute = true });
+            }
+            catch (Exception openError)
+            {
+                Log.Warning(openError, "Could not open the log folder");
+            }
+        }
     }
 }
 

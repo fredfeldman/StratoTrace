@@ -10,8 +10,8 @@
              d:DataContext="{d:DesignInstance Type=vm:MapViewModel}">
     <DockPanel Margin="8">
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-            <Label Content="Flight" VerticalAlignment="Center" Padding="0,0,4,0" />
-            <ComboBox Width="230" ItemsSource="{Binding Flights}" SelectedItem="{Binding SelectedFlight}"
+            <Label Content="_Flight" VerticalAlignment="Center" Padding="0,0,4,0" Target="{Binding ElementName=FlightBox}" />
+            <ComboBox x:Name="FlightBox" Width="230" ItemsSource="{Binding Flights}" SelectedItem="{Binding SelectedFlight}"
                       ToolTip="The flight described below; reloaded flights show the date they were first heard">
                 <ComboBox.ItemTemplate>
                     <DataTemplate DataType="{x:Type vm:FlightEntry}">
@@ -23,35 +23,36 @@
                     </DataTemplate>
                 </ComboBox.ItemTemplate>
             </ComboBox>
-            <CheckBox Content="All flights" VerticalAlignment="Center" Margin="12,0,0,0"
+            <CheckBox Content="_All flights" VerticalAlignment="Center" Margin="12,0,0,0"
                       ToolTip="Draw every flight in its own colour, not just the selected one"
                       IsChecked="{Binding ShowAllFlights}" />
 
-            <CheckBox Content="Follow" VerticalAlignment="Center" Margin="12,0,0,0"
+            <CheckBox Content="F_ollow" VerticalAlignment="Center" Margin="12,0,0,0"
+                      ToolTip="Keep the map on the chosen sonde, and move to a new one when it lands or goes quiet. A flight you pick yourself stays chosen until Follow is turned off and on again."
                       IsChecked="{Binding FollowTarget}" />
-            <CheckBox Content="Show track" VerticalAlignment="Center" Margin="12,0,0,0"
+            <CheckBox Content="Show _track" VerticalAlignment="Center" Margin="12,0,0,0"
                       IsChecked="{Binding ShowTrack}" />
-            <CheckBox Content="Received frames" VerticalAlignment="Center" Margin="12,0,0,0"
+            <CheckBox Content="_Received frames" VerticalAlignment="Center" Margin="12,0,0,0"
                       ToolTip="Mark each position where a frame was received"
                       IsChecked="{Binding ShowReceivedPoints}" />
-            <CheckBox Content="Predict landing" VerticalAlignment="Center" Margin="12,0,0,0"
+            <CheckBox Content="_Predict landing" VerticalAlignment="Center" Margin="12,0,0,0"
                       IsChecked="{Binding ShowPrediction}" />
 
-            <Button Content="Zoom to flight" Margin="12,0,0,0" Padding="10,2"
+            <Button Content="_Zoom to flight" Margin="12,0,0,0" Padding="10,2"
                     Command="{Binding ZoomToFlightCommand}" />
-            <Button Content="Clear" Margin="6,0,0,0" Padding="10,2"
+            <Button Content="C_lear" Margin="6,0,0,0" Padding="10,2"
                     Command="{Binding ClearTracksCommand}" />
 
-            <Button Content="Export KML" Margin="18,0,0,0" Padding="10,2"
+            <Button Content="Export _KML" Margin="18,0,0,0" Padding="10,2"
                     Command="{Binding ExportKmlCommand}" />
-            <Button Content="Export GPX" Margin="6,0,0,0" Padding="10,2"
+            <Button Content="Export _GPX" Margin="6,0,0,0" Padding="10,2"
                     Command="{Binding ExportGpxCommand}" />
 
             <TextBlock VerticalAlignment="Center" Margin="16,0,0,0" FontWeight="SemiBold"
                        Text="{Binding Phase}" />
         </WrapPanel>
 
-        <TextBlock DockPanel.Dock="Bottom" Margin="0,6,0,0" Foreground="#808080"
+        <TextBlock DockPanel.Dock="Bottom" Margin="0,6,0,0" Style="{StaticResource Hint}"
                    FontFamily="Consolas" TextWrapping="Wrap" Text="{Binding Summary}" />
         <TextBlock DockPanel.Dock="Bottom" Margin="0,4,0,0" Foreground="#C89010"
                    FontFamily="Consolas" TextWrapping="Wrap" Text="{Binding PredictionSummary}" />

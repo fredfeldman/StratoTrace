@@ -13,7 +13,7 @@
             <Setter Property="Padding" Value="0,0,4,0" />
         </Style>
         <Style x:Key="FieldLabel" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#808080" />
+            <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}" />
             <Setter Property="FontSize" Value="11" />
         </Style>
         <Style x:Key="FieldValue" TargetType="TextBlock">
@@ -25,23 +25,23 @@
 
     <DockPanel Margin="8">
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-            <Label Content="Sonde type" />
-            <ComboBox Width="140" ItemsSource="{Binding SondeTypes}" SelectedItem="{Binding SelectedSondeType}" />
+            <Label Content="Sonde _type" Target="{Binding ElementName=SondeTypeBox}" />
+            <ComboBox x:Name="SondeTypeBox" Width="140" ItemsSource="{Binding SondeTypes}" SelectedItem="{Binding SelectedSondeType}" />
 
-            <Label Content="Frequency (MHz)" Margin="12,0,0,0" />
-            <TextBox Width="100" Text="{Binding FrequencyMhz, UpdateSourceTrigger=LostFocus, StringFormat=F4}" />
-            <Button Content="Use radio centre" Margin="6,0,0,0" Padding="8,2"
+            <Label Content="_Frequency (MHz)" Margin="12,0,0,0" Target="{Binding ElementName=DecodeFrequencyBox}" />
+            <TextBox x:Name="DecodeFrequencyBox" Width="100" Text="{Binding FrequencyMhz, UpdateSourceTrigger=LostFocus, StringFormat=F4}" />
+            <Button Content="Use radio _centre" Margin="6,0,0,0" Padding="8,2"
                     Command="{Binding UseRadioFrequencyCommand}" />
 
-            <Button Content="Add decoder" Margin="12,0,0,0" Padding="14,2" Command="{Binding StartCommand}"
+            <Button Content="_Add decoder" Margin="12,0,0,0" Padding="14,2" Command="{Binding StartCommand}"
                     ToolTip="Starts another decoder alongside any already running." />
-            <Button Content="Stop selected" Margin="6,0,0,0" Padding="10,2" Command="{Binding StopSelectedCommand}" />
-            <Button Content="Stop all" Margin="6,0,0,0" Padding="10,2" Command="{Binding StopAllCommand}" />
+            <Button Content="Stop _selected" Margin="6,0,0,0" Padding="10,2" Command="{Binding StopSelectedCommand}" />
+            <Button Content="Stop a_ll" Margin="6,0,0,0" Padding="10,2" Command="{Binding StopAllCommand}" />
         </WrapPanel>
 
-        <TextBlock DockPanel.Dock="Bottom" Margin="0,6,0,0" Foreground="#808080"
+        <TextBlock DockPanel.Dock="Bottom" Margin="0,6,0,0" Style="{StaticResource Hint}"
                    TextWrapping="Wrap" Text="{Binding Status}" />
-        <TextBlock DockPanel.Dock="Bottom" Margin="0,4,0,0" Foreground="#606060"
+        <TextBlock DockPanel.Dock="Bottom" Margin="0,4,0,0" Style="{StaticResource Hint}"
                    TextWrapping="Wrap" Text="{Binding DecoderStatus}" />
 
         <Grid>
@@ -161,13 +161,20 @@
                     </GroupBox.Header>
                     <DataGrid ItemsSource="{Binding Channels}" SelectedItem="{Binding SelectedChannel}"
                               AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
-                              GridLinesVisibility="Horizontal" FontFamily="Consolas" FontSize="11">
+                              GridLinesVisibility="Horizontal" FontFamily="Consolas" FontSize="11"
+                              AutomationProperties.Name="Active decoders">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Type" Binding="{Binding SondeType}" Width="70" />
                             <DataGridTextColumn Header="Frequency" Binding="{Binding FrequencyMhz, StringFormat=F4}" Width="85" />
                             <DataGridTextColumn Header="Serial" Binding="{Binding SerialNumber}" Width="110" />
                             <DataGridTextColumn Header="Frames" Binding="{Binding FrameCount}" Width="60" />
-                            <DataGridTextColumn Header="Rate" Binding="{Binding FrameRate}" Width="70" />
+                            <DataGridTextColumn Header="Rate" Binding="{Binding FrameRate}" Width="70">
+                                <DataGridTextColumn.HeaderStyle>
+                                    <Style TargetType="DataGridColumnHeader">
+                                        <Setter Property="ToolTip" Value="Frames per minute over the last minute" />
+                                    </Style>
+                                </DataGridTextColumn.HeaderStyle>
+                            </DataGridTextColumn>
                             <DataGridTextColumn Header="{Binding Source={x:Static services:DisplayPreferences.Current}, Path=AltitudeUnit}" HeaderStringFormat="Alt ({0})" Width="70">
                                 <DataGridTextColumn.Binding>
                                     <MultiBinding Converter="{StaticResource UnitValue}" ConverterParameter="Altitude:bare">
@@ -194,11 +201,12 @@
 
                 <DataGrid Grid.Row="1" ItemsSource="{Binding Frames}" AutoGenerateColumns="False"
                           IsReadOnly="True" GridLinesVisibility="Horizontal" HeadersVisibility="Column"
-                          FontFamily="Consolas" FontSize="11" EnableRowVirtualization="True">
+                          FontFamily="Consolas" FontSize="11" EnableRowVirtualization="True"
+                          AutomationProperties.Name="Frames received">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Serial" Binding="{Binding SerialNumber}" Width="95" />
                         <DataGridTextColumn Header="Frame" Binding="{Binding FrameNumber}" Width="60" />
-                        <DataGridTextColumn Header="Time (UTC)" Binding="{Binding Timestamp, StringFormat=HH:mm:ss}" Width="75" />
+                        <DataGridTextColumn Header="Time" Binding="{Binding Timestamp, Converter={StaticResource LocalTime}, ConverterParameter=HH:mm:ss}" Width="75" />
                         <DataGridTextColumn Header="Lat" Binding="{Binding Latitude, StringFormat=F5}" Width="75" />
                         <DataGridTextColumn Header="Lon" Binding="{Binding Longitude, StringFormat=F5}" Width="75" />
                         <DataGridTextColumn Header="{Binding Source={x:Static services:DisplayPreferences.Current}, Path=AltitudeUnit}" HeaderStringFormat="Alt ({0})" Width="70">

@@ -49,6 +49,15 @@ public sealed record LandingPredictorOptions
     public double DefaultAscentRateMs { get; init; } = 5;
 
     public double AltitudeBandMeters { get; init; } = 500;
+
+    /// <summary>
+    /// Fewest positions to predict from. Two would do arithmetically, but a climb rate and a
+    /// wind estimate from a few seconds of flight swing wildly from one frame to the next.
+    /// </summary>
+    public int MinimumPoints { get; init; } = 10;
+
+    /// <summary>Shortest stretch of flight, in seconds, to predict from.</summary>
+    public double MinimumTrackSeconds { get; init; } = 30;
 }
 
 /// <summary>
@@ -130,6 +139,12 @@ public sealed class LandingPredictor
                 Path = [current],
                 IsDescending = true,
             };
+        }
+
+        if (points.Count < _options.MinimumPoints
+            || (current.Timestamp - points[0].Timestamp).TotalSeconds < _options.MinimumTrackSeconds)
+        {
+            return null;
         }
 
         // A track still in Unknown but clearly coming down (first heard during the descent, before

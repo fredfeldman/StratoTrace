@@ -17,6 +17,53 @@ public partial class MainWindow : Window
         _viewModel = viewModel;
         DataContext = viewModel;
         Closing += OnClosing;
+        SourceInitialized += (_, _) => RestorePlacement();
+        LocationChanged += (_, _) => RememberPlacement();
+        SizeChanged += (_, _) => RememberPlacement();
+        StateChanged += (_, _) => RememberPlacement();
+        Loaded += (_, _) => RememberPlacement();
+    }
+
+    /// <summary>Puts the window back where it was, if that is still on a screen.</summary>
+    private void RestorePlacement()
+    {
+        if (_viewModel.WindowBounds is { } bounds && bounds.Width >= 400 && bounds.Height >= 300)
+        {
+            // A monitor may have been unplugged since: keep the title bar reachable.
+            var screen = new Rect(
+                SystemParameters.VirtualScreenLeft,
+                SystemParameters.VirtualScreenTop,
+                SystemParameters.VirtualScreenWidth,
+                SystemParameters.VirtualScreenHeight);
+            var titleBar = new Rect(bounds.Left, bounds.Top, bounds.Width, 30);
+            if (screen.IntersectsWith(titleBar))
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = bounds.Left;
+                Top = bounds.Top;
+                Width = Math.Min(bounds.Width, screen.Width);
+                Height = Math.Min(bounds.Height, screen.Height);
+            }
+        }
+
+        if (_viewModel.WindowMaximized)
+        {
+            WindowState = WindowState.Maximized;
+        }
+    }
+
+    private void RememberPlacement()
+    {
+        if (!IsLoaded || WindowState == WindowState.Minimized)
+        {
+            return;
+        }
+
+        // RestoreBounds is the normal size even while maximised, so un-maximising next time works.
+        _viewModel.WindowBounds = WindowState == WindowState.Normal
+            ? new Rect(Left, Top, ActualWidth, ActualHeight)
+            : RestoreBounds;
+        _viewModel.WindowMaximized = WindowState == WindowState.Maximized;
     }
 
     /// <summary>
@@ -43,6 +90,7 @@ public partial class MainWindow : Window
 
         try
         {
+            RememberPlacement();
             _viewModel.SaveSettings();
         }
         catch (Exception ex)

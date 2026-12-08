@@ -19,6 +19,11 @@ public sealed record AppSettings
 
     public double? SampleRate { get; init; }
 
+    /// <summary>The sample rates the radio in <see cref="SampleRatesDevice"/> offered when last opened.</summary>
+    public double[]? SampleRates { get; init; }
+
+    public string? SampleRatesDevice { get; init; }
+
     public double? Gain { get; init; }
 
     public bool? AutomaticGain { get; init; }
@@ -60,6 +65,26 @@ public sealed record AppSettings
 
     /// <summary>When the map was last cleared; saved flights from before then are not reloaded.</summary>
     public DateTimeOffset? FlightsClearedAt { get; init; }
+
+    public bool? MapFollow { get; init; }
+
+    public bool? MapShowTrack { get; init; }
+
+    public bool? MapShowPrediction { get; init; }
+
+    /// <summary>The main window's normal (not maximised) bounds, in device-independent units.</summary>
+    public double? WindowLeft { get; init; }
+
+    public double? WindowTop { get; init; }
+
+    public double? WindowWidth { get; init; }
+
+    public double? WindowHeight { get; init; }
+
+    public bool? WindowMaximized { get; init; }
+
+    /// <summary>Index of the tab that was open when the app closed.</summary>
+    public int? SelectedTab { get; init; }
 }
 
 /// <summary>Loads and saves <see cref="AppSettings"/> as JSON under LocalApplicationData.</summary>

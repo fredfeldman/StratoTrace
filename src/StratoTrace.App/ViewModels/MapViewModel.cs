@@ -60,6 +60,12 @@ public sealed partial class MapViewModel : ObservableObject
         };
         _redrawTimer.Tick += (_, _) =>
         {
+            // The time left to landing counts down between frames, so re-word it once a second.
+            if (++_ticks % 4 == 0)
+            {
+                FormatPrediction();
+            }
+
             if (!_dirty)
             {
                 return;
@@ -71,6 +77,13 @@ public sealed partial class MapViewModel : ObservableObject
         };
         _redrawTimer.Start();
     }
+
+    private int _ticks;
+
+    // The flight the user picked by hand. Follow then leaves it alone rather than moving to
+    // another sonde, until Follow is turned off and on again or the map is cleared.
+    private FlightTrack? _pinnedTrack;
+    private bool _selectingAutomatically;
 
     /// <summary>Raised on the UI thread when the map layers should be rebuilt.</summary>
     public event EventHandler? MapDataChanged;
@@ -160,6 +173,9 @@ public sealed partial class MapViewModel : ObservableObject
     {
         ShowAllFlights = settings.MapShowAllFlights ?? ShowAllFlights;
         ShowReceivedPoints = settings.MapShowReceivedPoints ?? ShowReceivedPoints;
+        FollowTarget = settings.MapFollow ?? FollowTarget;
+        ShowTrack = settings.MapShowTrack ?? ShowTrack;
+        ShowPrediction = settings.MapShowPrediction ?? ShowPrediction;
         ClearedAt = settings.FlightsClearedAt;
     }
 
@@ -167,6 +183,9 @@ public sealed partial class MapViewModel : ObservableObject
     {
         MapShowAllFlights = ShowAllFlights,
         MapShowReceivedPoints = ShowReceivedPoints,
+        MapFollow = FollowTarget,
+        MapShowTrack = ShowTrack,
+        MapShowPrediction = ShowPrediction,
         FlightsClearedAt = ClearedAt,
     };
 
@@ -210,7 +229,8 @@ public sealed partial class MapViewModel : ObservableObject
 
         _tracks.Clear();
         Flights.Clear();
-        SelectedFlight = null;
+        _pinnedTrack = null;
+        SelectAutomatically(null);
         _nextColor = 0;
 
         // Remembered, so the logs from before now are not reloaded on the next start.
@@ -251,7 +271,8 @@ public sealed partial class MapViewModel : ObservableObject
             Title = "Export flight",
             Filter = filter,
             InitialDirectory = ExportDirectory,
-            FileName = $"{track.SerialNumber}_{track.FirstSeen:yyyyMMdd-HHmm}.{extension}",
+            // Local time, as everywhere on screen; the file itself records times in UTC.
+            FileName = $"{track.SerialNumber}_{track.FirstSeen.LocalDateTime:yyyyMMdd-HHmm}.{extension}",
         };
 
         if (dialog.ShowDialog() != true)
@@ -272,8 +293,58 @@ public sealed partial class MapViewModel : ObservableObject
 
     partial void OnSelectedFlightChanged(FlightEntry? value)
     {
+        if (!_selectingAutomatically && value is not null)
+        {
+            _pinnedTrack = value.Track;
+        }
+
         RefreshSummary();
         MapDataChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Selects a flight for the user, without it counting as their own choice.</summary>
+    private void SelectAutomatically(FlightEntry? entry)
+    {
+        _selectingAutomatically = true;
+        try
+        {
+            SelectedFlight = entry;
+        }
+        finally
+        {
+            _selectingAutomatically = false;
+        }
+    }
+
+    // These change what is drawn now, not when the next frame arrives.
+    partial void OnShowTrackChanged(bool value) => MapDataChanged?.Invoke(this, EventArgs.Empty);
+
+    partial void OnShowPredictionChanged(bool value)
+    {
+        RefreshSummary();
+        MapDataChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    partial void OnFollowTargetChanged(bool value)
+    {
+        if (!value)
+        {
+            return;
+        }
+
+        // Turning Follow on hands the choice back: move to the flight being heard now.
+        _pinnedTrack = null;
+        var live = Flights
+            .Where(entry => !entry.IsSaved && entry.Track.Phase != FlightPhase.Landed)
+            .MaxBy(entry => entry.Track.LastSeen);
+        if (live is not null && !ReferenceEquals(live, SelectedFlight))
+        {
+            SelectAutomatically(live);
+        }
+        else
+        {
+            MapDataChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     partial void OnShowAllFlightsChanged(bool value) => MapDataChanged?.Invoke(this, EventArgs.Empty);
@@ -297,7 +368,11 @@ public sealed partial class MapViewModel : ObservableObject
             }
 
             // Show the most recent saved flight until a live one turns up.
-            SelectedFlight ??= entries[^1];
+            if (SelectedFlight is null && entries.Count > 0)
+            {
+                SelectAutomatically(entries[^1]);
+            }
+
             MapDataChanged?.Invoke(this, EventArgs.Empty);
         });
 
@@ -308,7 +383,7 @@ public sealed partial class MapViewModel : ObservableObject
             Flights.Add(entry);
             if (ShouldSwitchTo(track))
             {
-                SelectedFlight = entry;
+                SelectAutomatically(entry);
             }
         });
 
@@ -332,7 +407,7 @@ public sealed partial class MapViewModel : ObservableObject
         {
             if (ShouldSwitchTo(e.Track) && EntryFor(e.Track) is { } entry)
             {
-                SelectedFlight = entry;
+                SelectAutomatically(entry);
             }
         });
     }
@@ -348,7 +423,7 @@ public sealed partial class MapViewModel : ObservableObject
             return true;
         }
 
-        if (!FollowTarget || ReferenceEquals(current, candidate))
+        if (!FollowTarget || ReferenceEquals(current, candidate) || ReferenceEquals(current, _pinnedTrack))
         {
             return false;
         }
@@ -365,6 +440,7 @@ public sealed partial class MapViewModel : ObservableObject
             Summary = "No flights yet. Decode a sonde to plot its track.";
             Phase = "-";
             Prediction = null;
+            _predictedTrack = null;
             PredictionSummary = "No landing prediction yet.";
             return;
         }
@@ -399,37 +475,88 @@ public sealed partial class MapViewModel : ObservableObject
 
     private void RefreshPrediction(FlightTrack track)
     {
-        if (!ShowPrediction)
+        _predictedTrack = track;
+        if (!ShowPrediction || track.Phase == FlightPhase.Landed)
         {
             Prediction = null;
+        }
+        else
+        {
+            try
+            {
+                Prediction = _predictor.Predict(track);
+            }
+            catch (Exception)
+            {
+                Prediction = null;
+            }
+        }
+
+        FormatPrediction();
+    }
+
+    private FlightTrack? _predictedTrack;
+
+    /// <summary>
+    /// Words the prediction. The time left is worked out from the clock now, not from the last
+    /// frame, so it keeps counting down while no frames arrive.
+    /// </summary>
+    private void FormatPrediction()
+    {
+        var track = _predictedTrack;
+        if (track?.Latest is not { } latest)
+        {
+            return;
+        }
+
+        var units = DisplayPreferences.Current;
+        if (track.Phase == FlightPhase.Landed)
+        {
+            PredictionSummary =
+                $"Landed near {latest.Latitude:F4}, {latest.Longitude:F4}, last heard " +
+                $"{track.LastSeen.LocalDateTime:HH:mm}" +
+                (units.LookAnglesTo(latest.Latitude, latest.Longitude, 0) is { } look
+                    ? $"  |  {units.Format(Quantity.Distance, look.GroundDistanceMeters)} at {look.AzimuthDegrees:F0}° from the station"
+                    : string.Empty);
+            return;
+        }
+
+        if (!ShowPrediction)
+        {
             PredictionSummary = "Prediction disabled.";
             return;
         }
 
-        try
+        if (Prediction is not { } prediction)
         {
-            Prediction = _predictor.Predict(track);
-        }
-        catch (Exception)
-        {
-            Prediction = null;
-        }
-
-        if (Prediction is null)
-        {
-            PredictionSummary = "Not enough data to predict a landing.";
+            PredictionSummary = "Not enough of the flight heard yet to predict a landing.";
             return;
         }
 
-        var qualifier = Prediction.IsDescending
+        var qualifier = prediction.IsDescending
             ? "Landing"
-            : $"If it bursts at {DisplayPreferences.Current.Format(Quantity.Altitude, new LandingPredictorOptions().AssumedBurstAltitudeMeters)}, landing";
+            : $"If it bursts at {units.Format(Quantity.Altitude, _predictor.Options.AssumedBurstAltitudeMeters)}, landing";
+
+        var remaining = prediction.EstimatedLandingTime - DateTimeOffset.UtcNow;
+        var when = remaining > TimeSpan.Zero
+            ? $"at about {prediction.EstimatedLandingTime.LocalDateTime:HH:mm} (in {FormatDuration(remaining)})"
+            : $"due at {prediction.EstimatedLandingTime.LocalDateTime:HH:mm}, already passed";
+
+        // Out of date once the sonde has gone quiet: say how old the data is.
+        var age = DateTimeOffset.UtcNow - track.LastSeen;
+        var staleness = age > FollowStaleAfter
+            ? $"  |  from data {FormatDuration(age)} old"
+            : string.Empty;
 
         PredictionSummary =
-            $"{qualifier} near {Prediction.Latitude:F4}, {Prediction.Longitude:F4}  |  " +
-            $"{DisplayPreferences.Current.Format(Quantity.Distance, Prediction.DistanceFromCurrentMeters)} " +
-            $"bearing {Prediction.BearingFromCurrentDegrees:F0}° from the sonde" +
-            LandingFromStation(Prediction) + "  |  " +
-            $"in {Prediction.TimeRemaining:hh\\:mm\\:ss}";
+            $"{qualifier} near {prediction.Latitude:F4}, {prediction.Longitude:F4}  |  " +
+            $"{units.Format(Quantity.Distance, prediction.DistanceFromCurrentMeters)} " +
+            $"bearing {prediction.BearingFromCurrentDegrees:F0}° from the sonde" +
+            LandingFromStation(prediction) + "  |  " + when + staleness;
     }
+
+    private static string FormatDuration(TimeSpan span) =>
+        span.TotalHours >= 1 ? $"{(int)span.TotalHours} h {span.Minutes:D2} min"
+        : span.TotalMinutes >= 1 ? $"{(int)span.TotalMinutes} min {span.Seconds:D2} s"
+        : $"{span.Seconds} s";
 }

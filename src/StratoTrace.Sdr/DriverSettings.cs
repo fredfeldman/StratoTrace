@@ -37,8 +37,17 @@ public static class DriverSettings
         public const string BiasTee = "bias_tx";
     }
 
+    public static class RtlSdr
+    {
+        /// <summary>"true"/"false". Bias-T on RTL-SDR Blog V3 and later dongles.</summary>
+        public const string BiasTee = "biastee";
+    }
+
     public static class BladeRf
     {
+        /// <summary>"true"/"false". Bias-T on the receive port (bladeRF 2.0 micro).</summary>
+        public const string BiasTee = "biastee_rx";
+
         /// <summary>Transverter/expansion board selection, e.g. "XB200".</summary>
         public const string ExpansionBoard = "xb200";
 
@@ -51,4 +60,18 @@ public static class DriverSettings
         /// <summary>"true"/"false". Bias-T power on the antenna port.</summary>
         public const string BiasTee = "biastee";
     }
+
+    /// <summary>
+    /// The setting that switches the bias-T for a SoapySDR driver, or null when StratoTrace knows
+    /// of none (the radio may have no bias-T, as on the Airspy HF+).
+    /// </summary>
+    public static string? BiasTeeKeyFor(string driver) => driver.ToLowerInvariant() switch
+    {
+        "sdrplay" => SdrPlay.BiasTee,
+        "hackrf" => HackRf.BiasTee,
+        "airspy" => Airspy.BiasTee,
+        "rtlsdr" => RtlSdr.BiasTee,
+        "bladerf" => BladeRf.BiasTee,
+        _ => null,
+    };
 }

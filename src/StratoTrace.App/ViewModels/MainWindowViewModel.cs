@@ -51,6 +51,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
         };
 
         var saved = settingsStore.Load();
+        LoadedSettings = saved;
+        _selectedTab = Math.Clamp(saved.SelectedTab ?? 0, 0, 4);
+        if (saved is { WindowLeft: { } left, WindowTop: { } top, WindowWidth: { } width, WindowHeight: { } height })
+        {
+            WindowBounds = new System.Windows.Rect(left, top, width, height);
+        }
+
+        WindowMaximized = saved.WindowMaximized ?? false;
         Settings.ApplySettings(saved);
         Radio.ApplySettings(saved);
         Decode.ApplySettings(saved);
@@ -59,6 +67,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             if (e.PropertyName is nameof(MapViewModel.ShowAllFlights)
                 or nameof(MapViewModel.ShowReceivedPoints)
+                or nameof(MapViewModel.FollowTarget)
+                or nameof(MapViewModel.ShowTrack)
+                or nameof(MapViewModel.ShowPrediction)
                 or nameof(MapViewModel.ClearedAt))
             {
                 SaveSettings();
@@ -116,6 +127,33 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty]
     private string _statusText = "No device connected";
 
+    /// <summary>The settings read at startup.</summary>
+    public AppSettings LoadedSettings { get; }
+
+    /// <summary>The tab showing; reopened on the next start.</summary>
+    [ObservableProperty]
+    private int _selectedTab;
+
+    /// <summary>The window's normal (not maximised) bounds; null until known.</summary>
+    public System.Windows.Rect? WindowBounds { get; set; }
+
+    public bool WindowMaximized { get; set; }
+
+    /// <summary>Something that went wrong at startup and limits what the app can do, or null.</summary>
+    public string? StartupProblem
+    {
+        get => _startupProblem;
+        set
+        {
+            _startupProblem = value;
+            UpdateStatusText();
+        }
+    }
+
+    private string? _startupProblem;
+
+    partial void OnSelectedTabChanged(int value) => ScheduleSave();
+
     /// <summary>Writes the current settings of every tab to disk.</summary>
     public void SaveSettings()
     {
@@ -125,6 +163,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
         settings = Radio.CaptureSettings(settings);
         settings = Decode.CaptureSettings(settings);
         settings = Map.CaptureSettings(settings);
+        settings = settings with
+        {
+            SelectedTab = SelectedTab,
+            WindowLeft = WindowBounds?.Left,
+            WindowTop = WindowBounds?.Top,
+            WindowWidth = WindowBounds?.Width,
+            WindowHeight = WindowBounds?.Height,
+            WindowMaximized = WindowMaximized,
+        };
         _settingsStore.Save(settings);
     }
 
@@ -146,7 +193,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         // SondeHub problems show here too, not only on the Settings tab.
         var sondeHub = Settings.SondeHubSummary is { } summary ? $"  |  {summary}" : string.Empty;
 
-        StatusText = $"{radio}  |  {decoding}{sondeHub}";
+        var problem = StartupProblem is { } text ? $"  |  {text}" : string.Empty;
+
+        StatusText = $"{radio}  |  {decoding}{sondeHub}{problem}";
     }
 
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)

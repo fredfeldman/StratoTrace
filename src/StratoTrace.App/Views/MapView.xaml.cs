@@ -1,4 +1,8 @@
-﻿using System.Windows;
+﻿using System.IO;
+using System.Windows;
+using BruTile.Cache;
+using BruTile.Predefined;
+using BruTile.Web;
 using System.Windows.Controls;
 using Mapsui;
 using Mapsui.Layers;
@@ -6,6 +10,7 @@ using Mapsui.Nts;
 using Mapsui.Projections;
 using Mapsui.Styles;
 using Mapsui.Tiling;
+using Mapsui.Tiling.Layers;
 using NetTopologySuite.Geometries;
 using StratoTrace.App.Services;
 using StratoTrace.App.ViewModels;
@@ -48,6 +53,8 @@ public partial class MapView : UserControl
     private MemoryLayer? _launchSiteLayer;
     private MemoryLayer? _predictionLayer;
     private MemoryLayer? _landingLayer;
+    private FlightTrack? _centredTrack;
+    private int _centredPointCount;
 
     public MapView()
     {
@@ -70,7 +77,7 @@ public partial class MapView : UserControl
             return;
         }
 
-        Map.Map.Layers.Add(OpenStreetMap.CreateTileLayer("StratoTrace"));
+        Map.Map.Layers.Add(CreateTileLayer());
 
         // Each flight carries its own colour, so these layers style per feature.
         _trackLayer = new MemoryLayer(TrackLayerName) { Style = null };
@@ -132,9 +139,37 @@ public partial class MapView : UserControl
         Map.Map.Layers.Add(_launchSiteLayer);
         Map.Map.Layers.Add(_positionLayer);
 
-        // Centre on Europe until a flight arrives.
-        var (x, y) = SphericalMercator.FromLonLat(5, 50);
-        Map.Map.Navigator.CenterOnAndZoomTo(new MPoint(x, y), 5000);
+        // Start on the station, so the map opens on the user's own area; Europe without one.
+        if (_viewModel is { HasReceiverLocation: true } viewModel)
+        {
+            var (sx, sy) = SphericalMercator.FromLonLat(viewModel.ReceiverLongitude, viewModel.ReceiverLatitude);
+            Map.Map.Navigator.CenterOnAndZoomTo(new MPoint(sx, sy), 300);
+        }
+        else
+        {
+            var (x, y) = SphericalMercator.FromLonLat(5, 50);
+            Map.Map.Navigator.CenterOnAndZoomTo(new MPoint(x, y), 5000);
+        }
+    }
+
+    /// <summary>Where map tiles are kept, so places already seen still show without internet.</summary>
+    public static string TileCacheDirectory { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StratoTrace", "tiles");
+
+    /// <summary>
+    /// OpenStreetMap tiles, kept on disk. Chasing a sonde often means no signal; any area viewed
+    /// before (at home, say) is then still drawn from the cache.
+    /// </summary>
+    private static TileLayer CreateTileLayer()
+    {
+        var source = new HttpTileSource(
+            new GlobalSphericalMercator(),
+            "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+            name: "OpenStreetMap",
+            persistentCache: new FileCache(TileCacheDirectory, "png", TimeSpan.FromDays(60)),
+            attribution: new BruTile.Attribution("© OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"),
+            configureHttpRequestMessage: request => request.Headers.TryAddWithoutValidation("User-Agent", "StratoTrace"));
+        return new TileLayer(source) { Name = "OpenStreetMap" };
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -267,7 +302,7 @@ public partial class MapView : UserControl
             return;
         }
 
-        var times = points.Select(point => point.Timestamp.UtcDateTime.ToOADate()).ToArray();
+        var times = points.Select(point => point.Timestamp.LocalDateTime.ToOADate()).ToArray();
         var unitSystem = DisplayPreferences.Current.UnitSystem;
         var altitudes = points.Select(point => Units.Convert(Quantity.Altitude, point.AltitudeMeters, unitSystem)).ToArray();
         AltitudePlot.Plot.Clear();
@@ -284,9 +319,19 @@ public partial class MapView : UserControl
 
         DrawPrediction();
 
-        if (_viewModel.FollowTarget)
+        // Only when the sonde has moved or another flight is chosen, so panning the map between
+        // frames is not undone by a redraw for something else.
+        if (_viewModel.FollowTarget
+            && (!ReferenceEquals(track, _centredTrack) || _centredPointCount != points.Count))
         {
             Map.Map.Navigator.CenterOn(new MPoint(px, py));
+            _centredTrack = track;
+            _centredPointCount = points.Count;
+        }
+        else if (!_viewModel.FollowTarget)
+        {
+            // Turning Follow back on then centres straight away.
+            _centredTrack = null;
         }
 
         Map.Refresh();

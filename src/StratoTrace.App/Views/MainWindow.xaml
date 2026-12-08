@@ -13,7 +13,7 @@
             <StatusBarItem Content="{Binding StatusText}" />
         </StatusBar>
 
-        <TabControl>
+        <TabControl SelectedIndex="{Binding SelectedTab}">
             <TabItem Header="Radio">
                 <views:RadioView DataContext="{Binding Radio}" />
             </TabItem>

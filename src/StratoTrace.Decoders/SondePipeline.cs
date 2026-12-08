@@ -291,6 +291,17 @@ public sealed class SondePipeline : IAsyncDisposable
         }
     }
 
+    private double _warnedCenterFrequency = double.NaN;
+    private double _warnedSampleRate = double.NaN;
+    private volatile bool _isOutsideWindow;
+
+    /// <summary>The radio is tuned so that this sonde's frequency is outside what it receives.</summary>
+    public bool IsOutsideWindow
+    {
+        get => _isOutsideWindow;
+        private set => _isOutsideWindow = value;
+    }
+
     private ChannelExtractor? EnsureExtractor(IqBlock block)
     {
         // Rebuild whenever the radio retunes, since the channel offset moves with it, and whenever
@@ -307,11 +318,24 @@ public sealed class SondePipeline : IAsyncDisposable
 
         if (Math.Abs(offset) > halfSpan)
         {
-            _logger.LogWarning(
-                "Sonde at {Sonde:N0} Hz is outside the tuned span {Center:N0} +/- {Half:N0} Hz",
-                _options.SondeFrequencyHz, block.CenterFrequency, halfSpan);
+            // Every block lands here until the radio is retuned; say so once per tuning, not
+            // dozens of times a second.
+            if (Math.Abs(block.CenterFrequency - _warnedCenterFrequency) >= 1
+                || Math.Abs(block.SampleRate - _warnedSampleRate) >= 1)
+            {
+                _warnedCenterFrequency = block.CenterFrequency;
+                _warnedSampleRate = block.SampleRate;
+                _logger.LogWarning(
+                    "Sonde at {Sonde:N0} Hz is outside the tuned span {Center:N0} +/- {Half:N0} Hz",
+                    _options.SondeFrequencyHz, block.CenterFrequency, halfSpan);
+            }
+
+            IsOutsideWindow = true;
             return null;
         }
+
+        IsOutsideWindow = false;
+        _warnedCenterFrequency = double.NaN;
 
         // A narrowband source (a saved capture, or an SDR running slower than the requested
         // decoder rate) cannot be upsampled, so fall back to passing it through unchanged.

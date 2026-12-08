@@ -39,8 +39,20 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     private ChannelReader<IqBlock>? _spectrumFeed;
     private CancellationTokenSource? _pumpCts;
     private Task? _pumpTask;
-    private double[] _sampleRateOptions = [2.048e6];
+    private double[] _sampleRateOptions = [.. DefaultSampleRates];
     private string? _preferredDeviceString;
+
+    // The rates the last radio opened offered, remembered so they can be chosen before Start.
+    private double[]? _knownSampleRates;
+    private string? _knownSampleRatesDevice;
+
+    /// <summary>
+    /// Rates offered before a radio has ever been opened. Most SDRs support most of these; the
+    /// radio's own list replaces them when it opens, and an unsupported choice moves to the
+    /// nearest one it has.
+    /// </summary>
+    private static readonly double[] DefaultSampleRates =
+        [1.024e6, 1.536e6, 1.92e6, 2.0e6, 2.048e6, 2.4e6, 2.5e6, 3.0e6, 3.2e6, 4.0e6, 5.0e6, 6.0e6, 8.0e6, 10.0e6];
 
     // The live radio's frequency and rate while a replay or the simulator has taken them over,
     // so they are restored afterwards and are what gets saved.
@@ -147,7 +159,22 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(StartCommand))]
+    [NotifyPropertyChangedFor(nameof(CanUseBiasTee), nameof(BiasTeeToolTip))]
     private RadioDeviceInfo? _selectedDevice;
+
+    /// <summary>True while looking for radios, which can take a few seconds.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand))]
+    private bool _isSearchingDevices;
+
+    /// <summary>The chosen radio has a bias-T that StratoTrace knows how to switch.</summary>
+    public bool CanUseBiasTee =>
+        SelectedDevice is null || DriverSettings.BiasTeeKeyFor(SelectedDevice.Driver) is not null;
+
+    public string BiasTeeToolTip => CanUseBiasTee
+        ? "Powers a preamplifier at the antenna through the cable. Only use it with equipment that needs it."
+        : $"Not available: StratoTrace can't switch a bias-T on this radio ({SelectedDevice?.Driver}). " +
+          "Some radios, such as the Airspy HF+, have none.";
 
     [ObservableProperty]
     private string? _selectedAntenna;
@@ -258,14 +285,14 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     private string _hardwareDescription = string.Empty;
 
     [RelayCommand(CanExecute = nameof(CanStart))]
-    private void RefreshDevices()
+    private async Task RefreshDevicesAsync()
     {
         // Keep the radio picked this session, not only the one saved at startup.
         var current = SelectedDevice?.DeviceString ?? _preferredDeviceString;
-        Devices.Clear();
 
         if (_session.BackendProblem is { } problem)
         {
+            Devices.Clear();
             _logger.LogWarning("No radio backend available: {Reason}", problem);
             Status = "SoapySDR was not found, so no radio can be opened. Install PothosSDR (it includes " +
                      "SoapySDR), or set STRATOTRACE_SOAPY_DIR to the folder holding SoapySDR.dll. " +
@@ -273,9 +300,15 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
+        IsSearchingDevices = true;
+        Status = "Looking for radios...";
         try
         {
-            foreach (var device in _session.Enumerate())
+            // Drivers can take seconds to probe USB devices; keep the window responsive meanwhile.
+            var found = await Task.Run(_session.Enumerate);
+
+            Devices.Clear();
+            foreach (var device in found)
             {
                 Devices.Add(device);
             }
@@ -292,18 +325,22 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         catch (Exception ex)
         {
             _logger.LogError(ex, "Device enumeration failed");
-            Status = $"Enumeration failed: {ex.Message}";
+            Status = $"Looking for radios failed: {ex.Message}";
+        }
+        finally
+        {
+            IsSearchingDevices = false;
         }
     }
 
     private bool CanStart() => !IsStreaming;
 
-    private bool CanStartRadio() => SelectedDevice is not null && !IsStreaming;
+    private bool CanStartRadio() => SelectedDevice is not null && !IsStreaming && !IsSearchingDevices;
 
     [RelayCommand(CanExecute = nameof(CanStartRadio))]
     private async Task StartAsync()
     {
-        if (SelectedDevice is null)
+        if (SelectedDevice is not { } selected)
         {
             return;
         }
@@ -312,22 +349,25 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
         try
         {
-            Status = $"Opening {SelectedDevice.Label}...";
+            Status = $"Opening {selected.Label}...";
+            _startNotes.Clear();
 
             // Subscribe before the session starts so no blocks are missed.
             _spectrumFeed = _session.Subscribe();
 
-            // The session calls back from a worker thread; the capabilities update bound collections.
-            _device = await _session.StartAsync(SelectedDevice, device =>
+            // Opening a radio probes it over USB, which can take seconds: do it off the UI thread.
+            // The capabilities update bound collections, so they are applied back on it.
+            _device = await Task.Run(() => _session.StartAsync(selected, device =>
                 App.Current.Dispatcher.Invoke(() =>
                 {
                     ApplyCapabilities(device);
                     ApplySettings(device);
-                }));
+                })));
 
             StartPump(_spectrumFeed);
             IsStreaming = true;
-            Status = $"Streaming {_device.SampleRate / 1e6:F3} MS/s at {_device.CenterFrequency / 1e6:F4} MHz";
+            Status = $"Streaming {_device.SampleRate / 1e6:0.###} MS/s at {_device.CenterFrequency / 1e6:F4} MHz" +
+                     string.Concat(_startNotes.Select(note => ". " + note));
         }
         catch (Exception ex)
         {
@@ -870,14 +910,19 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         _preferredDeviceString = settings.DeviceString;
         SelectedAntenna = settings.Antenna ?? SelectedAntenna;
         FrequencyMhz = settings.FrequencyMhz ?? FrequencyMhz;
-        if (settings.SampleRate is { } rate && rate > 0)
+        if (settings.SampleRates is { Length: > 0 } known && settings.SampleRatesDevice is { } knownDevice)
         {
-            // The real list arrives with the device; until then offer the saved rate so the
-            // combo box isn't blank.
-            _sampleRateOptions = [rate];
-            OnPropertyChanged(nameof(SampleRateOptions));
-            SampleRate = rate;
+            _knownSampleRates = known;
+            _knownSampleRatesDevice = knownDevice;
         }
+
+        // The radio's own list arrives when it opens; until then offer the rates it had last
+        // time, or a typical set, so a rate can be chosen before Start.
+        SetSampleRateOptions(
+            _knownSampleRatesDevice == _preferredDeviceString && _knownSampleRates is { } rates
+                ? rates
+                : DefaultSampleRates,
+            settings.SampleRate is { } rate && rate > 0 ? rate : SampleRate);
 
         Gain = settings.Gain ?? Gain;
         AutomaticGain = settings.AutomaticGain ?? AutomaticGain;
@@ -903,7 +948,32 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         CaptureDirectory = CaptureDirectory,
         BandStartMhz = BandStartMhz,
         BandEndMhz = BandEndMhz,
+        SampleRates = _knownSampleRates,
+        SampleRatesDevice = _knownSampleRatesDevice,
     };
+
+    /// <summary>Offers <paramref name="rates"/>, keeping <paramref name="wanted"/> on the list.</summary>
+    private void SetSampleRateOptions(IReadOnlyCollection<double> rates, double wanted)
+    {
+        _sampleRateOptions = [.. rates.Append(wanted).Where(rate => rate > 0).Distinct().Order()];
+        OnPropertyChanged(nameof(SampleRateOptions));
+        SampleRate = wanted;
+    }
+
+    partial void OnSelectedDeviceChanged(RadioDeviceInfo? value)
+    {
+        if (value is null || IsStreaming)
+        {
+            return;
+        }
+
+        // A different radio offers different rates: show the ones it had last time if known.
+        SetSampleRateOptions(
+            value.DeviceString == _knownSampleRatesDevice && _knownSampleRates is { } rates
+                ? rates
+                : DefaultSampleRates,
+            SampleRate);
+    }
 
     private void RefreshRecordingStatus() =>
         RecordingStatus = IsRecording
@@ -992,22 +1062,41 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    partial void OnBiasTeeChanged(bool value) => Apply(device => ApplyBiasTee(device, value));
-
-    private static void ApplyBiasTee(IRadioDevice device, bool value)
+    partial void OnBiasTeeChanged(bool value) => Apply(device =>
     {
-        var key = device.Info.Driver switch
+        if (ApplyBiasTee(device, value) is { } problem)
         {
-            "sdrplay" => DriverSettings.SdrPlay.BiasTee,
-            "hackrf" => DriverSettings.HackRf.BiasTee,
-            "airspy" => DriverSettings.Airspy.BiasTee,
-            _ => null,
-        };
-
-        if (key is not null)
-        {
-            device.WriteDriverSetting(key, value ? "true" : "false");
+            Status = problem;
         }
+    });
+
+    /// <summary>Switches the bias-T; returns why it could not be, or null when it was.</summary>
+    private static string? ApplyBiasTee(IRadioDevice device, bool value)
+    {
+        if (DriverSettings.BiasTeeKeyFor(device.Info.Driver) is not { } key)
+        {
+            return value
+                ? $"Bias-T is not available on this radio ({device.Info.Driver}), so it stays off."
+                : null;
+        }
+
+        var wanted = value ? "true" : "false";
+        string? actual;
+        try
+        {
+            device.WriteDriverSetting(key, wanted);
+
+            // Drivers ignore settings they don't know without an error, so check it took.
+            actual = device.ReadDriverSetting(key);
+        }
+        catch (SoapyException ex)
+        {
+            return $"Could not switch the bias-T: {ex.Message}";
+        }
+
+        return string.IsNullOrEmpty(actual) || string.Equals(actual, wanted, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : $"The radio did not accept the bias-T setting (it reports {actual}); this model may not have one.";
     }
 
     private void ApplyCapabilities(IRadioDevice device)
@@ -1041,22 +1130,33 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             : Antennas.FirstOrDefault();
 
         var lowest = Math.Max(250_000, capabilities.MinimumUsableSampleRate);
-        _sampleRateOptions = capabilities.SampleRates.Count > 0
-            ? [.. capabilities.SampleRates.Where(rate => rate >= lowest && rate <= 10_000_000)]
+        double[] rates = capabilities.SampleRates.Count > 0
+            ? [.. capabilities.SampleRates.Where(rate => rate >= lowest && rate <= 10_000_000).Distinct().Order()]
             : [2.048e6];
 
-        if (_sampleRateOptions.Length == 0)
+        if (rates.Length == 0)
         {
-            _sampleRateOptions = [capabilities.MaxSampleRate > 0 ? capabilities.MaxSampleRate : 2.048e6];
+            rates = [capabilities.MaxSampleRate > 0 ? capabilities.MaxSampleRate : 2.048e6];
         }
 
+        _sampleRateOptions = rates;
         OnPropertyChanged(nameof(SampleRateOptions));
 
-        if (!_sampleRateOptions.Contains(SampleRate))
+        // Remember them, so they can be chosen before Start next time.
+        _knownSampleRates = rates;
+        _knownSampleRatesDevice = device.Info.DeviceString;
+
+        if (!rates.Contains(SampleRate))
         {
-            SampleRate = _sampleRateOptions.Contains(2.048e6) ? 2.048e6 : _sampleRateOptions[0];
+            // A rate chosen before the radio was open, or one another radio had: use the nearest.
+            var wanted = SampleRate;
+            SampleRate = rates.MinBy(rate => Math.Abs(rate - wanted));
+            _startNotes.Add($"This radio has no {wanted / 1e6:0.###} MS/s rate, so it uses {SampleRate / 1e6:0.###} MS/s");
         }
     }
+
+    // Things worth saying once the radio has started, gathered while it is set up.
+    private readonly List<string> _startNotes = [];
 
     private void ApplySettings(IRadioDevice device)
     {
@@ -1108,7 +1208,10 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             device.SetAntenna(SelectedAntenna);
         }
 
-        ApplyBiasTee(device, BiasTee);
+        if (ApplyBiasTee(device, BiasTee) is { } problem)
+        {
+            _startNotes.Add(problem);
+        }
     }
 
     private void StartPump(ChannelReader<IqBlock> source)

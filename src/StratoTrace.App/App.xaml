@@ -7,6 +7,8 @@
         <converters:InverseBooleanConverter x:Key="InverseBoolean" />
         <converters:UnitValueConverter x:Key="UnitValue" />
         <converters:LookAnglesConverter x:Key="LookAngles" />
+        <converters:SampleRateConverter x:Key="SampleRateText" />
+        <converters:LocalTimeConverter x:Key="LocalTime" />
 
         <!-- A number that can't be read gets a red border; say why in its tooltip. -->
         <Style TargetType="TextBox">
@@ -18,10 +20,14 @@
             </Style.Triggers>
         </Style>
 
-        <Style x:Key="Placeholder" TargetType="TextBlock">
-            <Setter Property="Margin" Value="16" />
-            <Setter Property="Foreground" Value="#808080" />
+        <!-- Secondary text. The system's grey, not a fixed one, so high-contrast themes apply. -->
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}" />
             <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <Style x:Key="Placeholder" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+            <Setter Property="Margin" Value="16" />
         </Style>
     </Application.Resources>
 </Application>

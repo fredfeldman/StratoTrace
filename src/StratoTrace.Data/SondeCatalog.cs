@@ -43,6 +43,10 @@ public sealed class SondeCatalog(StratoTraceDbContext context, ILogger<SondeCata
             .ConfigureAwait(false);
     }
 
+    /// <summary>How many sondes the catalogue holds, before any filter.</summary>
+    public Task<int> CountSondesAsync(CancellationToken cancellationToken = default) =>
+        context.Sondes.CountAsync(cancellationToken);
+
     public Task<List<FrequencyPlanEntry>> GetFrequencyPlanAsync(
         string? region = null, CancellationToken cancellationToken = default)
     {
