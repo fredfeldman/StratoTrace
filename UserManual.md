@@ -1,6 +1,6 @@
 # StratoTrace User Manual
 
-Version 1.0.4
+Version 1.0.5
 
 StratoTrace receives weather-balloon radiosondes with a software-defined radio (SDR), decodes their telemetry, and tracks each flight on a map. It can decode several sondes at once, predicts where each one will land, keeps a catalogue of every sonde it has heard, and can share what it receives with [SondeHub](https://tracker.sondehub.org).
 
@@ -39,7 +39,7 @@ You don't need .NET: the installer includes everything StratoTrace runs on.
 ## 2. Installing
 
 1. Install PothosSDR (or another SoapySDR) and, for SDRplay radios, the SDRplay API.
-2. Run `StratoTrace-1.0.4-Setup.exe`.
+2. Run `StratoTrace-1.0.5-Setup.exe`.
 3. Accept the licence (GPL-3.0), read the notes page, and choose where to install. StratoTrace installs just for you, with no administrator prompt; the default folder is `%LOCALAPPDATA%\Programs\StratoTrace`.
 4. Optionally tick **Create a desktop shortcut**, then finish. StratoTrace can start straight away.
 

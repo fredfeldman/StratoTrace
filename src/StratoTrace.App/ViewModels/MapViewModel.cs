@@ -329,6 +329,9 @@ public sealed partial class MapViewModel : ObservableObject
     {
         if (!value)
         {
+            // Redraw so the map forgets what it last centred on; turning Follow back on then
+            // centres straight away.
+            MapDataChanged?.Invoke(this, EventArgs.Empty);
             return;
         }
 
@@ -537,13 +540,19 @@ public sealed partial class MapViewModel : ObservableObject
             ? "Landing"
             : $"If it bursts at {units.Format(Quantity.Altitude, _predictor.Options.AssumedBurstAltitudeMeters)}, landing";
 
-        var remaining = prediction.EstimatedLandingTime - DateTimeOffset.UtcNow;
+        // Counted from when the last frame arrived, not from the sonde's own clock: a replayed
+        // recording carries the time it was made, and the PC clock may differ from GPS time.
+        var age = DateTimeOffset.UtcNow - track.LastSeen;
+        var remaining = prediction.TimeRemaining - age;
+        var landing = DateTimeOffset.Now + remaining;
+        var clock = landing.Date == DateTimeOffset.Now.Date
+            ? $"{landing:HH:mm}"
+            : $"{landing:yyyy-MM-dd HH:mm}";
         var when = remaining > TimeSpan.Zero
-            ? $"at about {prediction.EstimatedLandingTime.LocalDateTime:HH:mm} (in {FormatDuration(remaining)})"
-            : $"due at {prediction.EstimatedLandingTime.LocalDateTime:HH:mm}, already passed";
+            ? $"at about {clock} (in {FormatDuration(remaining)})"
+            : $"due at {clock}, already passed";
 
         // Out of date once the sonde has gone quiet: say how old the data is.
-        var age = DateTimeOffset.UtcNow - track.LastSeen;
         var staleness = age > FollowStaleAfter
             ? $"  |  from data {FormatDuration(age)} old"
             : string.Empty;

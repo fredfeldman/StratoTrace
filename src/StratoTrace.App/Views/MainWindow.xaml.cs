@@ -22,6 +22,11 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => RememberPlacement();
         StateChanged += (_, _) => RememberPlacement();
         Loaded += (_, _) => RememberPlacement();
+
+        // The TabControl selects its first tab as the tabs are created, which overwrites the
+        // saved tab through the binding before it can be shown: put it back once loaded.
+        var savedTab = viewModel.LoadedSettings.SelectedTab ?? 0;
+        Loaded += (_, _) => Tabs.SelectedIndex = Math.Clamp(savedTab, 0, Tabs.Items.Count - 1);
     }
 
     /// <summary>Puts the window back where it was, if that is still on a screen.</summary>
