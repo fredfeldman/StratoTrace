@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using StratoTrace.Core;
 
 namespace StratoTrace.App.Services;
 
@@ -89,7 +90,7 @@ public static class LegacyDataMigration
             }
 
             root["CaptureDirectory"] = newDocs + capture[oldDocs.Length..];
-            File.WriteAllText(settingsPath, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            DurableFile.WriteAllText(settingsPath, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
             notes.Add($"Capture folder is now {root["CaptureDirectory"]}");
         }
         catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException)

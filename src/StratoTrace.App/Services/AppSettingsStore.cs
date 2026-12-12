@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using StratoTrace.Core;
 
 namespace StratoTrace.App.Services;
 
@@ -128,24 +129,16 @@ public sealed class AppSettingsStore
 
     public string Path { get; }
 
-    public AppSettings Load()
-    {
-        try
-        {
-            if (File.Exists(Path))
-            {
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(Path), JsonOptions)
-                    ?? new AppSettings();
-            }
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-        {
-            // A corrupt settings file must not stop the app; fall back to defaults.
-            _logger.LogWarning(ex, "Could not read settings from {Path}", Path);
-        }
-
-        return new AppSettings();
-    }
+    /// <summary>
+    /// The saved settings, or defaults when there are none. If the file is damaged, the copy kept
+    /// by the save before is used instead, so a crash costs at most the last change.
+    /// </summary>
+    public AppSettings Load() =>
+        DurableFile.Read(
+            Path,
+            text => JsonSerializer.Deserialize<AppSettings>(text, JsonOptions),
+            (file, ex) => _logger.LogWarning(ex, "Could not read settings from {Path}", file))
+        ?? new AppSettings();
 
     public void Save(AppSettings settings)
     {
@@ -157,10 +150,9 @@ public sealed class AppSettingsStore
             {
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
 
-                // Write then swap, so a crash mid-write never leaves a truncated file.
-                var temp = Path + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(settings, JsonOptions));
-                File.Move(temp, Path, overwrite: true);
+                // Flushed and swapped in, keeping the old file as a backup, so a crash or power
+                // cut never leaves a damaged file in its place.
+                DurableFile.WriteAllText(Path, JsonSerializer.Serialize(settings, JsonOptions));
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
