@@ -41,6 +41,66 @@ public partial class MapView : UserControl
 
     private static readonly ImageStyle CarStyle = new() { Image = CarSvg, SymbolScale = 1.0 };
 
+    /// <summary>A weather balloon with the sonde hanging below it, for the sonde's latest position.</summary>
+    private const string BalloonSvg =
+        "svg-content://<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"28\" height=\"46\" viewBox=\"0 0 28 46\">" +
+        "<path d=\"M14 2 C21.5 2 26 7.5 26 14 C26 21 19.5 26.5 15.5 28.5 L12.5 28.5 C8.5 26.5 2 21 2 14 C2 7.5 6.5 2 14 2 Z\" " +
+        "fill=\"#E53935\" stroke=\"white\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/>" +
+        "<ellipse cx=\"9.5\" cy=\"9.5\" rx=\"2.5\" ry=\"4\" fill=\"white\" fill-opacity=\"0.45\" transform=\"rotate(25 9.5 9.5)\"/>" +
+        "<path d=\"M12.5 28.5 L15.5 28.5 L14.8 31 L13.2 31 Z\" fill=\"#B71C1C\"/>" +
+        "<path d=\"M14 31 Q12 35 14 38\" fill=\"none\" stroke=\"#333\" stroke-width=\"1.2\"/>" +
+        "<rect x=\"10\" y=\"38\" width=\"8\" height=\"7\" rx=\"1\" fill=\"#F5F5F5\" stroke=\"#333\" stroke-width=\"1.2\"/>" +
+        "</svg>";
+
+    // The sonde hangs at the bottom of the image, so lift the image to put the sonde on the position.
+    private static readonly ImageStyle BalloonStyle = new()
+    {
+        Image = BalloonSvg,
+        SymbolScale = 1.0,
+        RelativeOffset = new RelativeOffset(0, 0.42),
+    };
+
+    /// <summary>An open parachute with the sonde below it, for a sonde coming down after burst.</summary>
+    private const string ParachuteSvg =
+        "svg-content://<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"34\" height=\"40\" viewBox=\"0 0 34 40\">" +
+        "<path d=\"M2 15 C2 6 9 2 17 2 C25 2 32 6 32 15 Q28.25 12.5 24.5 15 Q20.75 12.5 17 15 Q13.25 12.5 9.5 15 Q5.75 12.5 2 15 Z\" " +
+        "fill=\"#FB8C00\" stroke=\"white\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/>" +
+        "<path d=\"M17 3 L17 14 M10 4.5 Q9 9 9.5 14 M24 4.5 Q25 9 24.5 14\" fill=\"none\" stroke=\"white\" stroke-opacity=\"0.6\" stroke-width=\"1\"/>" +
+        "<path d=\"M2.5 15 L15 32 M9.5 15 L15.5 32 M24.5 15 L18.5 32 M31.5 15 L19 32\" fill=\"none\" stroke=\"#333\" stroke-width=\"1\"/>" +
+        "<rect x=\"13\" y=\"32\" width=\"8\" height=\"7\" rx=\"1\" fill=\"#F5F5F5\" stroke=\"#333\" stroke-width=\"1.2\"/>" +
+        "</svg>";
+
+    private static readonly ImageStyle ParachuteStyle = new()
+    {
+        Image = ParachuteSvg,
+        SymbolScale = 1.0,
+        RelativeOffset = new RelativeOffset(0, 0.41),
+    };
+
+    /// <summary>The sonde on the ground with its parachute collapsed beside it.</summary>
+    private const string LandedSvg =
+        "svg-content://<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"34\" height=\"20\" viewBox=\"0 0 34 20\">" +
+        "<path d=\"M1 18 L33 18\" stroke=\"#5D4037\" stroke-width=\"2\" stroke-linecap=\"round\"/>" +
+        "<path d=\"M17 17 C19 9 25 5 31 8 C33 9 33 13 31 15 Q27 13 25 17 Z\" fill=\"#FB8C00\" stroke=\"white\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/>" +
+        "<path d=\"M13 13 Q16 11 20 13\" fill=\"none\" stroke=\"#333\" stroke-width=\"1\"/>" +
+        "<rect x=\"6\" y=\"9\" width=\"9\" height=\"8\" rx=\"1\" fill=\"#F5F5F5\" stroke=\"#333\" stroke-width=\"1.2\"/>" +
+        "</svg>";
+
+    private static readonly ImageStyle LandedStyle = new()
+    {
+        Image = LandedSvg,
+        SymbolScale = 1.0,
+        RelativeOffset = new RelativeOffset(0, 0.4),
+    };
+
+    /// <summary>A balloon while it rises, a parachute once it has burst, the sonde on the ground once landed.</summary>
+    private static ImageStyle PositionStyleFor(FlightPhase phase) => phase switch
+    {
+        FlightPhase.Burst or FlightPhase.Descent => ParachuteStyle,
+        FlightPhase.Landed => LandedStyle,
+        _ => BalloonStyle,
+    };
+
     /// <summary>The map features of one flight, extended as frames arrive instead of rebuilt.</summary>
     private sealed class Trace
     {
@@ -97,15 +157,8 @@ public partial class MapView : UserControl
         _trackLayer = new MemoryLayer(TrackLayerName) { Style = null };
         _receivedPointsLayer = new MemoryLayer(ReceivedPointsLayerName) { Style = null };
 
-        _positionLayer = new MemoryLayer(PositionLayerName)
-        {
-            Style = new SymbolStyle
-            {
-                SymbolScale = 0.8,
-                Fill = new Brush(Color.FromArgb(255, 30, 120, 220)),
-                Outline = new Pen(Color.White, 2),
-            },
-        };
+        // Styled per feature: the marker follows the flight's phase.
+        _positionLayer = new MemoryLayer(PositionLayerName) { Style = null };
 
         _receiverLayer = new MemoryLayer(ReceiverLayerName)
         {
@@ -334,7 +387,9 @@ public partial class MapView : UserControl
 
         var last = points[^1];
         var (px, py) = SphericalMercator.FromLonLat(last.Longitude, last.Latitude);
-        _positionLayer.Features = [new PointFeature(new MPoint(px, py))];
+        var position = new PointFeature(new MPoint(px, py));
+        position.Styles.Add(PositionStyleFor(track!.Phase));
+        _positionLayer.Features = [position];
 
         DrawPrediction();
 

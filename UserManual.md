@@ -244,6 +244,8 @@ These options take effect straight away and are remembered.
 
 The flight's phase (Ascent, Burst, Descent or Landed) is shown at the end of the controls.
 
+The latest position of the selected flight shows what the sonde is doing: a red balloon while it rises, an orange parachute once the balloon has burst, and the sonde on the ground with its parachute beside it once it has landed. The sonde box marks the exact position.
+
 ### Summary and altitude plot
 
 - **The summary line** gives the serial, altitude, climb rate, number of points, burst altitude once the balloon has burst, and azimuth, elevation and distance from your station. If the flight hasn't been heard recently, it says when it was last heard.
