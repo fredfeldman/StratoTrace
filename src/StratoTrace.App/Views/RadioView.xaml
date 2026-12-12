@@ -119,6 +119,65 @@
         <TextBlock DockPanel.Dock="Bottom" Margin="0,4,0,0" Style="{StaticResource Hint}"
                    TextWrapping="Wrap" Text="{Binding HardwareDescription}" />
 
+        <!-- Decode status: what the gain and tuning are doing to reception, refreshed twice a second. -->
+        <Border DockPanel.Dock="Bottom" Margin="0,6,0,0" Padding="6,4" BorderThickness="1"
+                BorderBrush="#40808080" AutomationProperties.Name="Decode status">
+            <StackPanel Grid.IsSharedSizeScope="True">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontWeight="SemiBold" Text="Decode status" />
+                    <TextBlock Margin="12,0,0,0" Text="{Binding LevelStatus}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsLevelWarning}" Value="True">
+                                        <Setter Property="Foreground" Value="#C62828" />
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+                <TextBlock Margin="0,4,0,0"
+                           Text="No decoders running. Start one with Find sondes, or on the Decode tab.">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding DecodeChannels.Count}" Value="0">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <ItemsControl ItemsSource="{Binding DecodeChannels}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,3,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Label" />
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Serial" />
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Signal" />
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Rate" />
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Last" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{Binding Label}" />
+                                <TextBlock Grid.Column="1" Margin="16,0,0,0" FontWeight="SemiBold" Text="{Binding SerialNumber}" />
+                                <TextBlock Grid.Column="2" Margin="16,0,0,0" Text="{Binding Signal}"
+                                           ToolTip="The sonde's strongest point above the noise floor, smoothed over a few seconds" />
+                                <TextBlock Grid.Column="3" Margin="16,0,0,0" Text="{Binding FrameRate, StringFormat=Frames {0}}"
+                                           ToolTip="Frames decoded in the last minute. About 60 /min is a perfect link for most sondes" />
+                                <TextBlock Grid.Column="4" Margin="16,0,0,0" Text="{Binding LastFrame, StringFormat=Last frame {0}}" />
+                                <TextBlock Grid.Column="5" Margin="16,0,0,0" Style="{StaticResource Hint}" Text="{Binding Status}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />

@@ -125,6 +125,15 @@ The upper plot is the **spectrum**: signal strength (dBFS) across the window. Th
 
 **The centre spike.** Radios such as the HackRF have no built-in correction for a DC offset, which shows as a spike at the exact centre frequency. StratoTrace removes it in software for those radios. It also avoids putting a sonde on the exact centre: when you tune to a sonde from a candidate or the Sondes tab, the radio is tuned a little to one side so the sonde sits clear of the middle.
 
+### Decode status
+
+The box above the status lines shows what reception is like right now, so you can watch it while you change the gain, antenna or frequency. It refreshes twice a second.
+
+- **IQ peak:** the strongest sample from the radio, in dB below full scale (dBFS). At −1 dBFS or above the radio is clipping, and the line turns red and says to lower the gain. Below −45 dBFS it says to raise the gain. Anything in between is fine.
+- **One line per running decoder:** its type and frequency, the sonde's serial number, **SNR** (the sonde's signal above the noise floor, smoothed over a few seconds), **Frames** (decoded in the last minute; about 60 /min is a perfect link for most types), **Last frame** (how long ago one arrived), and the decoder's status. "outside window" means the sonde isn't in the tuned window.
+
+When you change something, **Last frame** shows the effect within seconds; **Frames** takes up to a minute to settle.
+
 ### Finding sondes
 
 The panel on the right finds sondes for you.
@@ -339,7 +348,7 @@ A sonde you can see on the waterfall isn't always strong enough to decode. Decod
 Gain matters more than anything else you can change in the app.
 
 - **Set gain by hand.** AGC tends to react to the sonde's bursts and to strong signals elsewhere in the window, and can wipe out frames. Untick **AGC** and set **Gain** yourself.
-- **Find the right level.** Raise the gain until the noise floor on the spectrum rises by a few dB. Beyond that point, more gain only adds overload and spurious signals.
+- **Find the right level.** Raise the gain until the noise floor on the spectrum rises by a few dB. Beyond that point, more gain only adds overload and spurious signals. Watch [Decode status](#decode-status) on the Radio tab as you go: keep the IQ peak out of the red, and settle where SNR and Frames are highest.
 - **HackRF One:** a low gain such as 20 dB is far too low. Start with LNA around 32–40 dB and VGA around 20–30 dB. Add the 14 dB amplifier only if there are no strong transmitters nearby.
 - **SDRplay (RSPdx and others):** turn AGC off and set the gain by hand; this works noticeably better.
 
@@ -398,6 +407,7 @@ To open `%LOCALAPPDATA%`, type it into the File Explorer address bar.
 | **"SoapySDR was not found"** | Install PothosSDR, or set `STRATOTRACE_SOAPY_DIR` to the folder that holds `SoapySDR.dll`, then restart StratoTrace. Replay and Simulate work without it. |
 | **No devices in the Device list** | Check the radio is plugged in and works in another SDR program, then click **Refresh**. Make sure SoapySDR is installed (PothosSDR), and for SDRplay radios the SDRplay API too. If SoapySDR is installed somewhere unusual, set `STRATOTRACE_SOAPY_DIR`. |
 | **Start fails** | Another program may be using the radio; close it. Try a different sample rate. |
+| **"SDRplay's API service ... isn't running"** | Every program reaches SDRplay radios through SDRplay's API service, and Windows doesn't restart it if it crashes. Close programs using the radio, run `Restart-Service SDRplayAPIService` in an administrator PowerShell, then click **Refresh**. If the radio still doesn't appear, restart StratoTrace. StratoTrace checks the service when you click **Refresh**, when a radio fails to start, and when an SDRplay radio stops while receiving. |
 | **A spike in the middle of the spectrum** | That's the radio's DC offset. StratoTrace removes it for radios without built-in correction. If it still shows, the radio's driver may be reporting that it corrects DC offset itself when it doesn't. |
 | **"Scan found no signals above the noise floor"** | No sonde may be in the air in your window. Most sites launch shortly before 00:00 and 12:00 UTC, and many launch at other times too. Try **Sweep band**, raise the gain, or check SondeHub's tracker for flights near you. |
 | **"Could not identify the signal"** | The signal may be too weak, or not a sonde. Raise the gain and try again, or pick the type yourself on the Decode tab. |

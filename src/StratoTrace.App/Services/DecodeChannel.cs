@@ -71,6 +71,14 @@ public sealed partial class DecodeChannel : ObservableObject, IAsyncDisposable
     [ObservableProperty]
     private string _frameRate = "-";
 
+    /// <summary>How long ago the last frame arrived, the fastest feedback while adjusting the gain.</summary>
+    [ObservableProperty]
+    private string _lastFrame = "-";
+
+    /// <summary>The sonde's signal above the noise floor, set by the Radio tab from its spectrum.</summary>
+    [ObservableProperty]
+    private string _signal = "-";
+
     public string Label => $"{SondeType} @ {FrequencyMhz:F4} MHz";
 
     public event EventHandler<string>? Diagnostic;
@@ -125,7 +133,14 @@ public sealed partial class DecodeChannel : ObservableObject, IAsyncDisposable
 
         if (!IsRunning)
         {
+            LastFrame = "-";
             return;
+        }
+
+        if (FrameCount > 0)
+        {
+            var age = DateTimeOffset.UtcNow - _lastFrameAt;
+            LastFrame = age.TotalSeconds < 60 ? $"{(int)age.TotalSeconds} s ago" : $"{(int)age.TotalMinutes} min ago";
         }
 
         // Over the last minute, not since the start: a sonde that has just gone out of range

@@ -30,6 +30,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     private readonly double[] _scanAccumulator = new double[FftSize];
     private readonly DispatcherTimer _renderTimer;
     private readonly DispatcherTimer _recordingTimer;
+    private readonly DispatcherTimer _levelTimer;
 
     private int _scanFramesRemaining;
     private int _scanFramesCollected;
@@ -115,6 +116,14 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         };
         _recordingTimer.Tick += (_, _) => RefreshRecordingStatus();
 
+        // Levels refresh twice a second, fast enough to watch while turning the gain.
+        _levelTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(500),
+        };
+        _levelTimer.Tick += (_, _) => RefreshLevels();
+        _levelTimer.Start();
+
         // Raised on the writer thread when the disk write fails (disk full, device removed).
         _recorder.RecordingFailed += (_, ex) => App.Current?.Dispatcher.InvokeAsync(async () =>
         {
@@ -126,6 +135,66 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             await StopRecordingAsync();
             Status = $"Recording stopped: {ex.Message}";
         });
+    }
+
+    /// <summary>The decoders running on this radio, shown with their levels for adjusting the gain.</summary>
+    public ObservableCollection<DecodeChannel> DecodeChannels => _decoders.Channels;
+
+    /// <summary>The IQ level since the last refresh, with advice when it is too high or too low.</summary>
+    [ObservableProperty]
+    private string _levelStatus = "Start the radio to see its level.";
+
+    /// <summary>True when the level needs the gain changed, so the line can stand out.</summary>
+    [ObservableProperty]
+    private bool _isLevelWarning;
+
+    // Written by the pump, read by the half-second refresh. Only reset by the reader, so a lost
+    // update just shows a slightly lower peak for one refresh.
+    private float _peakMagnitude;
+    private bool _peakSeen;
+
+    // A smoothed spectrum, so each sonde's SNR doesn't jump with every FFT.
+    private readonly float[] _levelSpectrum = new float[FftSize];
+    private bool _levelSpectrumReady;
+
+    private void RefreshLevels()
+    {
+        if (!IsStreaming)
+        {
+            LevelStatus = "Start the radio to see its level.";
+            IsLevelWarning = false;
+            foreach (var channel in DecodeChannels)
+            {
+                channel.Signal = "-";
+            }
+
+            return;
+        }
+
+        if (_peakSeen)
+        {
+            var peak = Volatile.Read(ref _peakMagnitude);
+            Volatile.Write(ref _peakMagnitude, 0f);
+            _peakSeen = false;
+            var dbfs = SignalMeter.ToDbfs(peak);
+            LevelStatus = SignalMeter.DescribePeak(dbfs);
+            IsLevelWarning = SignalMeter.NeedsGainChange(dbfs);
+        }
+
+        if (!_levelSpectrumReady)
+        {
+            return;
+        }
+
+        var spectrum = (float[])_levelSpectrum.Clone();
+        var center = SpectrumCenterHz;
+        var rate = SpectrumSampleRate;
+        foreach (var channel in DecodeChannels)
+        {
+            channel.Signal = SignalMeter.SignalToNoiseDb(spectrum, center, rate, channel.FrequencyMhz * 1e6) is { } snr
+                ? $"SNR {snr:F0} dB"
+                : "outside window";
+        }
     }
 
     /// <summary>Raised on the UI thread when a new spectrum frame is ready to draw.</summary>
@@ -315,12 +384,23 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
             SelectedDevice = Devices.FirstOrDefault(d => d.DeviceString == current)
                 ?? Devices.FirstOrDefault();
-            Status = Devices.Count switch
+
+            // A stopped SDRplay service hides SDRplay radios without any error from SoapySDR.
+            var sdrplayProblem = SdrplayService.Problem(SdrplayService.Query());
+            if (sdrplayProblem is not null)
+            {
+                _logger.LogWarning("SDRplay API service is not running");
+            }
+
+            var foundText = Devices.Count switch
             {
                 0 => "No SDR detected. Check the radio is plugged in and its SoapySDR driver module is installed.",
                 1 => $"Found {Devices[0].Label}",
                 _ => $"Found {Devices.Count} devices",
             };
+            Status = sdrplayProblem is null ? foundText
+                : Devices.Count == 0 ? sdrplayProblem
+                : $"{foundText}. {sdrplayProblem}";
         }
         catch (Exception ex)
         {
@@ -373,7 +453,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         {
             _logger.LogError(ex, "Failed to start streaming");
             await StopAsync();
-            Status = $"Start failed: {ex.Message}";
+            Status = $"Start failed: {SdrplayService.ProblemFor(selected.Driver) ?? ex.Message}";
         }
     }
 
@@ -428,6 +508,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         await _session.StopAsync();
 
         IsStreaming = false;
+        _levelSpectrumReady = false;
         SignalMarkers = [];
         if (IsReplaying)
         {
@@ -1232,6 +1313,14 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             {
                 using (block)
                 {
+                    var peak = SignalMeter.PeakMagnitude(block.Span);
+                    if (peak > Volatile.Read(ref _peakMagnitude))
+                    {
+                        Volatile.Write(ref _peakMagnitude, peak);
+                    }
+
+                    _peakSeen = true;
+
                     if (block.Length >= FftSize)
                     {
                         _analyzer.Process(block.Span[..FftSize], _spectrumScratch);
@@ -1265,8 +1354,9 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
                 }
 
                 _pumpTask = null;
+                var driver = SelectedDevice?.Driver;
                 await StopAsync();
-                Status = endReason;
+                Status = SdrplayService.ProblemFor(driver) is { } problem ? $"{endReason}. {problem}" : endReason;
             });
         }
     }
@@ -1281,7 +1371,12 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             double value = _spectrumScratch[bin];
             SpectrumDb[bin] = value;
             Waterfall[0, bin] = value;
+            _levelSpectrum[bin] = _levelSpectrumReady
+                ? (0.9f * _levelSpectrum[bin]) + (0.1f * _spectrumScratch[bin])
+                : _spectrumScratch[bin];
         }
+
+        _levelSpectrumReady = true;
 
         if (_scanFramesRemaining > 0)
         {
@@ -1331,6 +1426,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
+        _levelTimer.Stop();
         await StopAsync();
     }
 }
