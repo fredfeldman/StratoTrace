@@ -27,13 +27,14 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     private readonly SpectrumAnalyzer _analyzer = new(FftSize, WindowFunction.BlackmanHarris);
     private readonly CarrierDetector _detector = new();
     private readonly float[] _spectrumScratch = new float[FftSize];
-    private readonly double[] _scanAccumulator = new double[FftSize];
+    private readonly SpectrumAverager _scanAverager = new(FftSize);
+    private readonly SpectrumAnalyzer _scanAnalyzer = new(FftSize, WindowFunction.BlackmanHarris);
+    private readonly float[] _scanScratch = new float[FftSize];
     private readonly DispatcherTimer _renderTimer;
     private readonly DispatcherTimer _recordingTimer;
     private readonly DispatcherTimer _levelTimer;
 
     private int _scanFramesRemaining;
-    private int _scanFramesCollected;
     private CancellationTokenSource? _bandScanCts;
 
     private IRadioDevice? _device;
@@ -466,7 +467,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
         // A scan still collecting spectra must not finish silently after the next start.
         _scanFramesRemaining = 0;
-        _scanFramesCollected = 0;
+        _scanAverager.Reset();
         _bandScanCts?.Cancel();
 
         if (IsRecording)
@@ -607,8 +608,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand(CanExecute = nameof(CanScanWindow))]
     private void Scan()
     {
-        Array.Clear(_scanAccumulator);
-        _scanFramesCollected = 0;
+        _scanAverager.Reset();
 
         // About two seconds of spectra, enough to average through fading.
         _scanFramesRemaining = 40;
@@ -754,16 +754,12 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     private void CompleteScan()
     {
         var device = _device;
-        if (device is null || _scanFramesCollected == 0)
+        if (device is null || _scanAverager.Count == 0)
         {
             return;
         }
 
-        var averaged = new float[FftSize];
-        for (var i = 0; i < FftSize; i++)
-        {
-            averaged[i] = (float)(_scanAccumulator[i] / _scanFramesCollected);
-        }
+        var averaged = _scanAverager.Average();
 
         var candidates = _detector.Detect(
             averaged, device.CenterFrequency, device.SampleRate,
@@ -1323,6 +1319,11 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
                     if (block.Length >= FftSize)
                     {
+                        if (_scanFramesRemaining > 0)
+                        {
+                            AddScanSpectra(block.Span);
+                        }
+
                         _analyzer.Process(block.Span[..FftSize], _spectrumScratch);
                         Volatile.Write(ref _spectrumCenterHz, block.CenterFrequency);
                         Volatile.Write(ref _spectrumSampleRate, block.SampleRate);
@@ -1361,6 +1362,21 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Adds every spectrum in the block after the first (which <see cref="UpdateSpectrum"/> adds)
+    /// to the scan. A sonde's spectrum over one FFT depends on the few symbols it happens to
+    /// hold, so averaging only one FFT per block left the carrier up to 600 Hz out; using the
+    /// whole block brings it within about 100 Hz.
+    /// </summary>
+    private void AddScanSpectra(ReadOnlySpan<Complex32> samples)
+    {
+        for (var offset = FftSize; offset + FftSize <= samples.Length; offset += FftSize)
+        {
+            _scanAnalyzer.Process(samples.Slice(offset, FftSize), _scanScratch);
+            _scanAverager.Add(_scanScratch);
+        }
+    }
+
     private void UpdateSpectrum()
     {
         // Scroll the waterfall down one row, then write the newest spectrum into the top row.
@@ -1380,12 +1396,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
         if (_scanFramesRemaining > 0)
         {
-            for (var bin = 0; bin < FftSize; bin++)
-            {
-                _scanAccumulator[bin] += _spectrumScratch[bin];
-            }
-
-            _scanFramesCollected++;
+            _scanAverager.Add(_spectrumScratch);
 
             if (--_scanFramesRemaining == 0)
             {

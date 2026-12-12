@@ -62,11 +62,15 @@ public class GoldenSampleTests
         Skip.If(executable is null, $"No decoder built for {type}. Run native/build-decoders.ps1.");
 
         var options = IqReplayRadioDevice.OptionsForFile(path!, loop: false);
-        var (detected, centroid) = FindCarrier(path!, options.SampleRate, options.CenterFrequency);
+        var (detected, centroid, candidates) = FindCarrier(path!, options.SampleRate, options.CenterFrequency);
         var frequency = Environment.GetEnvironmentVariable("GOLDEN_USE_DETECTOR") == "1" ? detected : centroid;
         _output.WriteLine(
             $"{stem}: {options.SampleRate:N0} S/s, detector {detected - options.CenterFrequency:+0;-0} Hz, " +
             $"energy centre {centroid - options.CenterFrequency:+0;-0} Hz from centre");
+        foreach (var candidate in candidates)
+        {
+            _output.WriteLine($"  candidate {candidate.FrequencyHz - options.CenterFrequency:+0;-0} Hz, {candidate.SnrDb:F1} dB, spacing {candidate.ToneSpacingHz:F0}");
+        }
 
         await using var pipeline = new SondePipeline(
             new SondePipelineOptions { SondeType = type, DecoderPath = executable!, SondeFrequencyHz = frequency },
@@ -165,16 +169,14 @@ public class GoldenSampleTests
     }
 
     /// <summary>The strongest FSK pair in the first 20 seconds, as Find sondes in window would report it.</summary>
-    private static (double Detected, double Centroid) FindCarrier(string path, double sampleRate, double centre)
+    private static (double Detected, double Centroid, IReadOnlyList<CarrierCandidate> Candidates) FindCarrier(string path, double sampleRate, double centre)
     {
         const int size = 4096;
         var analyzer = new SpectrumAnalyzer(size, WindowFunction.BlackmanHarris);
-        var sum = new double[size];
+        var averager = new SpectrumAverager(size);
         var frame = new float[size];
         var samples = new Complex32[size];
         var bytes = new byte[size * 8];
-        var frames = 0;
-
         using var file = File.OpenRead(path);
         var limit = (long)(sampleRate * 20) * 8;
         while (file.Position < limit && file.Read(bytes) == bytes.Length)
@@ -185,17 +187,12 @@ public class GoldenSampleTests
             }
 
             analyzer.Process(samples, frame);
-            // Averaged as power, not dB: a dB average favours the weaker parts of the band and
-            // put the wide M10 and M20 signals 6 kHz off centre, where they decoded nothing.
-            for (var i = 0; i < size; i++)
-            {
-                sum[i] += Math.Pow(10, frame[i] / 10);
-            }
-
-            frames++;
+            averager.Add(frame);
         }
 
-        var average = sum.Select(value => (float)(10 * Math.Log10(value / frames))).ToArray();
+        // Averaged as power, as the Radio tab does: a dB average put the wide M10 and M20 signals
+        // 6 kHz off centre, where they decoded nothing.
+        var average = averager.Average();
         var candidates = new CarrierDetector().Detect(average, centre, sampleRate);
         Skip.If(candidates.Count == 0, "No carrier found in the sample");
         var detected = candidates.OrderByDescending(candidate => candidate.SnrDb).First().FrequencyHz;
@@ -214,6 +211,6 @@ public class GoldenSampleTests
             }
         }
 
-        return (detected, weight > 0 ? moment / weight : detected);
+        return (detected, weight > 0 ? moment / weight : detected, candidates);
     }
 }
