@@ -32,6 +32,12 @@ public partial class MapView : UserControl
 
     private static readonly Color RangeColor = Color.FromArgb(220, 30, 140, 80);
 
+    /// <summary>
+    /// A pale edge drawn under lines, so dark track colours still stand out on aerial imagery.
+    /// On the street map it just looks like a thin border.
+    /// </summary>
+    private static Pen Casing(int alpha = 170, double width = 1) => new(Color.FromArgb(alpha, 255, 255, 255), width);
+
     /// <summary>A small car seen from the side, so chase vehicles don't look like sondes or stations.</summary>
     private const string CarSvg =
         "svg-content://<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"34\" height=\"22\" viewBox=\"0 0 34 22\">" +
@@ -51,6 +57,7 @@ public partial class MapView : UserControl
         "fill=\"#E53935\" stroke=\"white\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/>" +
         "<ellipse cx=\"9.5\" cy=\"9.5\" rx=\"2.5\" ry=\"4\" fill=\"white\" fill-opacity=\"0.45\" transform=\"rotate(25 9.5 9.5)\"/>" +
         "<path d=\"M12.5 28.5 L15.5 28.5 L14.8 31 L13.2 31 Z\" fill=\"#B71C1C\"/>" +
+        "<path d=\"M14 31 Q12 35 14 38\" fill=\"none\" stroke=\"white\" stroke-opacity=\"0.8\" stroke-width=\"3\"/>" +
         "<path d=\"M14 31 Q12 35 14 38\" fill=\"none\" stroke=\"#333\" stroke-width=\"1.2\"/>" +
         "<rect x=\"10\" y=\"38\" width=\"8\" height=\"7\" rx=\"1\" fill=\"#F5F5F5\" stroke=\"#333\" stroke-width=\"1.2\"/>" +
         "</svg>";
@@ -69,6 +76,7 @@ public partial class MapView : UserControl
         "<path d=\"M2 15 C2 6 9 2 17 2 C25 2 32 6 32 15 Q28.25 12.5 24.5 15 Q20.75 12.5 17 15 Q13.25 12.5 9.5 15 Q5.75 12.5 2 15 Z\" " +
         "fill=\"#FB8C00\" stroke=\"white\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/>" +
         "<path d=\"M17 3 L17 14 M10 4.5 Q9 9 9.5 14 M24 4.5 Q25 9 24.5 14\" fill=\"none\" stroke=\"white\" stroke-opacity=\"0.6\" stroke-width=\"1\"/>" +
+        "<path d=\"M2.5 15 L15 32 M9.5 15 L15.5 32 M24.5 15 L18.5 32 M31.5 15 L19 32\" fill=\"none\" stroke=\"white\" stroke-opacity=\"0.7\" stroke-width=\"2.6\"/>" +
         "<path d=\"M2.5 15 L15 32 M9.5 15 L15.5 32 M24.5 15 L18.5 32 M31.5 15 L19 32\" fill=\"none\" stroke=\"#333\" stroke-width=\"1\"/>" +
         "<rect x=\"13\" y=\"32\" width=\"8\" height=\"7\" rx=\"1\" fill=\"#F5F5F5\" stroke=\"#333\" stroke-width=\"1.2\"/>" +
         "</svg>";
@@ -83,6 +91,7 @@ public partial class MapView : UserControl
     /// <summary>The sonde on the ground with its parachute collapsed beside it.</summary>
     private const string LandedSvg =
         "svg-content://<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"34\" height=\"20\" viewBox=\"0 0 34 20\">" +
+        "<path d=\"M1 18 L33 18\" stroke=\"white\" stroke-opacity=\"0.8\" stroke-width=\"4\" stroke-linecap=\"round\"/>" +
         "<path d=\"M1 18 L33 18\" stroke=\"#5D4037\" stroke-width=\"2\" stroke-linecap=\"round\"/>" +
         "<path d=\"M17 17 C19 9 25 5 31 8 C33 9 33 13 31 15 Q27 13 25 17 Z\" fill=\"#FB8C00\" stroke=\"white\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/>" +
         "<path d=\"M13 13 Q16 11 20 13\" fill=\"none\" stroke=\"#333\" stroke-width=\"1\"/>" +
@@ -155,7 +164,7 @@ public partial class MapView : UserControl
             return;
         }
 
-        Map.Map.Layers.Add(CreateTileLayer());
+        Map.Map.Layers.Add(BaseLayerFor(_viewModel?.BaseMap ?? BaseMap.Map));
 
         // Each flight carries its own colour, so these layers style per feature.
         _trackLayer = new MemoryLayer(TrackLayerName) { Style = null };
@@ -183,7 +192,7 @@ public partial class MapView : UserControl
             {
                 SymbolScale = 0.45,
                 Fill = new Brush(Color.FromArgb(210, 120, 120, 120)),
-                Outline = new Pen(Color.White, 1),
+                Outline = new Pen(Color.White, 1.5),
             },
         };
 
@@ -191,7 +200,8 @@ public partial class MapView : UserControl
         {
             Style = new VectorStyle
             {
-                Line = new Pen(Color.FromArgb(180, 240, 160, 20), 2) { PenStyle = PenStyle.Dash },
+                Line = new Pen(Color.FromArgb(200, 240, 160, 20), 2) { PenStyle = PenStyle.Dash },
+                Outline = Casing(alpha: 130),
             },
         };
 
@@ -231,24 +241,82 @@ public partial class MapView : UserControl
         }
     }
 
-    /// <summary>Where map tiles are kept, so places already seen still show without internet.</summary>
+    private static readonly TimeSpan TileCacheAge = TimeSpan.FromDays(60);
+
+    /// <summary>Where street map tiles are kept, so places already seen still show without internet.</summary>
     public static string TileCacheDirectory { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StratoTrace", "tiles");
+
+    /// <summary>Where aerial tiles are kept: a folder of their own, so the two kinds never mix.</summary>
+    public static string AerialTileCacheDirectory { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StratoTrace", "tiles-aerial");
+
+    private TileLayer? _streetLayer;
+    private TileLayer? _aerialLayer;
+
+    /// <summary>The tile layer for a base map, made the first time it is wanted and then reused.</summary>
+    private TileLayer BaseLayerFor(BaseMap baseMap) => baseMap == BaseMap.Aerial
+        ? _aerialLayer ??= CreateAerialLayer()
+        : _streetLayer ??= CreateStreetLayer();
 
     /// <summary>
     /// OpenStreetMap tiles, kept on disk. Chasing a sonde often means no signal; any area viewed
     /// before (at home, say) is then still drawn from the cache.
     /// </summary>
-    private static TileLayer CreateTileLayer()
+    private static TileLayer CreateStreetLayer()
     {
         var source = new HttpTileSource(
             new GlobalSphericalMercator(),
             "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
             name: "OpenStreetMap",
-            persistentCache: new FileCache(TileCacheDirectory, "png", TimeSpan.FromDays(60)),
+            persistentCache: new FileCache(TileCacheDirectory, "png", TileCacheAge),
             attribution: new BruTile.Attribution("© OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"),
             configureHttpRequestMessage: request => request.Headers.TryAddWithoutValidation("User-Agent", "StratoTrace"));
         return new TileLayer(source) { Name = "OpenStreetMap" };
+    }
+
+    /// <summary>
+    /// EOxCloudless: a cloud-free Sentinel-2 mosaic by EOX, free for non-commercial use under
+    /// CC BY-NC-SA 4.0 with the credit below shown on the map. It needs no key and may be kept.
+    /// The imagery is 10 m per pixel, which zoom 15 already shows in full, so closer views
+    /// enlarge cached tiles instead of downloading more.
+    /// </summary>
+    private static TileLayer CreateAerialLayer()
+    {
+        var source = new HttpTileSource(
+            new GlobalSphericalMercator("jpg", BruTile.YAxis.OSM, minZoomLevel: 0, maxZoomLevel: 15),
+            "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg",
+            name: "EOxCloudless",
+            persistentCache: new FileCache(AerialTileCacheDirectory, "jpg", TileCacheAge),
+            attribution: new BruTile.Attribution(
+                "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025)",
+                "https://cloudless.eox.at"),
+            configureHttpRequestMessage: request => request.Headers.TryAddWithoutValidation("User-Agent", "StratoTrace"));
+        return new TileLayer(source) { Name = "EOxCloudless" };
+    }
+
+    /// <summary>Puts the chosen base map under the overlays, in place of the other one.</summary>
+    private void ShowBaseMap(BaseMap baseMap)
+    {
+        if (Map.Map.Layers.Count == 0)
+        {
+            return;
+        }
+
+        var wanted = BaseLayerFor(baseMap);
+        var current = Map.Map.Layers.FirstOrDefault(layer => layer is TileLayer);
+        if (ReferenceEquals(current, wanted))
+        {
+            return;
+        }
+
+        if (current is not null)
+        {
+            Map.Map.Layers.Remove(current);
+        }
+
+        Map.Map.Layers.Insert(0, wanted);
+        Map.Refresh();
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -267,6 +335,16 @@ public partial class MapView : UserControl
 
         _viewModel.MapDataChanged += OnMapDataChanged;
         _viewModel.ZoomRequested += OnZoomRequested;
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        ShowBaseMap(_viewModel.BaseMap);
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MapViewModel.BaseMap) && _viewModel is not null)
+        {
+            ShowBaseMap(_viewModel.BaseMap);
+        }
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -513,6 +591,7 @@ public partial class MapView : UserControl
                 Line = new Pen(
                     Color.FromArgb(isSelected ? 220 : 150, color.R, color.G, color.B),
                     isSelected ? 3 : 2),
+                Outline = Casing(alpha: isSelected ? 190 : 110),
             });
             trace.Line = line;
         }
@@ -520,7 +599,6 @@ public partial class MapView : UserControl
         return trace;
     }
 
-    /// <summary>Draws each chase car as a car symbol with its callsign beside it.</summary>
     /// <summary>A ring around the station at the farthest reception, labelled at its northern point.</summary>
     private void DrawRangeRing()
     {
@@ -545,7 +623,11 @@ public partial class MapView : UserControl
             .ToArray();
 
         var ring = new GeometryFeature { Geometry = new LineString(coordinates) };
-        ring.Styles.Add(new VectorStyle { Line = new Pen(RangeColor, 2) { PenStyle = PenStyle.LongDash } });
+        ring.Styles.Add(new VectorStyle
+        {
+            Line = new Pen(RangeColor, 2) { PenStyle = PenStyle.LongDash },
+            Outline = Casing(alpha: 150),
+        });
 
         var top = coordinates[0];
         var label = new PointFeature(new MPoint(top.X, top.Y));
@@ -572,6 +654,7 @@ public partial class MapView : UserControl
         _rangeLayer.Features = [ring, label, spot];
     }
 
+    /// <summary>Draws each chase car as a car symbol with its callsign beside it.</summary>
     private void DrawChaseVehicles()
     {
         if (_viewModel is null || _chaseLayer is null)
@@ -636,6 +719,7 @@ public partial class MapView : UserControl
 
         _viewModel.MapDataChanged -= OnMapDataChanged;
         _viewModel.ZoomRequested -= OnZoomRequested;
+        _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _viewModel = null;
     }
 

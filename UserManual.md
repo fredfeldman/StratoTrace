@@ -224,7 +224,7 @@ Values the sonde doesn't send show **—**.
 
 ## 8. Map tab
 
-The map shows OpenStreetMap. Map tiles are downloaded from the internet and kept on disk for 60 days, so any area you have looked at before still shows without a connection, which helps when chasing a sonde out of mobile coverage. To prepare for a chase, look over the area at the zoom levels you'll want while you're still online. The map opens on your station if you've entered its position in Settings.
+The map shows OpenStreetMap, or aerial imagery if you choose it. Map and aerial tiles are downloaded from the internet and kept on disk for 60 days, each in their own folder, so any area you have looked at before still shows without a connection, which helps when chasing a sonde out of mobile coverage. To prepare for a chase, look over the area at the zoom levels you'll want while you're still online. The map opens on your station if you've entered its position in Settings.
 
 ### Controls
 
@@ -235,8 +235,9 @@ The map shows OpenStreetMap. Map tiles are downloaded from the internet and kept
 - **Received frames:** mark each position where a frame was received. Gaps in the dots show where reception dropped out.
 - **Predict landing:** calculate and draw the predicted descent and landing spot.
 - **Chase vehicles:** show the cars chasing sondes, as reported to SondeHub by other users' chase apps. Each one is drawn as a purple car with its callsign. Only cars within 300 km (186 mi) of your station, a sonde heard in this session or the predicted landing spot are shown. StratoTrace asks SondeHub every 30 seconds and drops a car that hasn't reported for 10 minutes. It only reads positions; it never sends anything to SondeHub. A note beside the box says how many cars are shown, or why there are none, for example if SondeHub can't be reached. It's off by default.
-
 - **Range ring:** draw a ring around your station at the farthest distance a sonde has been received, with a dot where that was. The note beside the box gives the distance, the sonde and the date. Every flight saved from a live radio counts, including flights you've cleared from the map; replays never count. The record is measured from your station's position in Settings, so it's worked out again if you change that. Positions more than 1,000 km away are ignored as corrupt. It's on by default.
+- **Base map:** choose **Map** for OpenStreetMap's roads and towns, or **Aerial** for satellite imagery. The imagery is EOxCloudless by EOX, a cloud-free picture made from Copernicus Sentinel-2 images. It shows fields, woods, rivers and towns, but not single trees or cars, and it isn't sharper past a certain zoom. It's free for non-commercial use, and the credit in the corner of the map must stay visible. Map is the default.
+
 These options take effect straight away and are remembered.
 - **Zoom to flight:** fit the selected flight on the map.
 - **Clear:** remove all flights from the map, after asking you to confirm. The flight logs stay on disk, but flights from before you cleared aren't reloaded when you restart. A sonde still being received starts a new track.
@@ -397,6 +398,7 @@ StratoTrace runs the decoders with error correction on. RS41 sondes, the most co
 | IQ recordings | `Documents\StratoTrace\captures` |
 | Exported KML and GPX | wherever you choose when exporting; the suggested name uses local time |
 | Map tiles | `%LOCALAPPDATA%\StratoTrace\tiles` |
+| Aerial tiles | `%LOCALAPPDATA%\StratoTrace\tiles-aerial` |
 
 To open `%LOCALAPPDATA%`, type it into the File Explorer address bar.
 

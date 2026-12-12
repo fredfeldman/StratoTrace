@@ -206,6 +206,9 @@ public sealed partial class MapViewModel : ObservableObject
         ShowPrediction = settings.MapShowPrediction ?? ShowPrediction;
         ShowChaseVehicles = settings.MapShowChaseVehicles ?? ShowChaseVehicles;
         ShowRangeRing = settings.MapShowRangeRing ?? ShowRangeRing;
+        BaseMap = Enum.TryParse<BaseMap>(settings.MapBaseMap, out var baseMap) && Enum.IsDefined(baseMap)
+            ? baseMap
+            : BaseMap;
         ClearedAt = settings.FlightsClearedAt;
     }
 
@@ -218,6 +221,7 @@ public sealed partial class MapViewModel : ObservableObject
         MapShowPrediction = ShowPrediction,
         MapShowChaseVehicles = ShowChaseVehicles,
         MapShowRangeRing = ShowRangeRing,
+        MapBaseMap = BaseMap.ToString(),
         FlightsClearedAt = ClearedAt,
     };
 
@@ -239,6 +243,15 @@ public sealed partial class MapViewModel : ObservableObject
 
         await RebuildRangeAsync(TimeSpan.Zero);
     }
+
+    // ---- Base map ----
+
+    /// <summary>The base maps offered on the Map tab, in the order they are listed.</summary>
+    public static IReadOnlyList<BaseMap> BaseMaps { get; } = [BaseMap.Map, BaseMap.Aerial];
+
+    /// <summary>The tiles drawn under the flights: the street map or aerial imagery.</summary>
+    [ObservableProperty]
+    private BaseMap _baseMap = BaseMap.Map;
 
     // ---- Farthest reception ----
 
@@ -791,4 +804,14 @@ public sealed partial class MapViewModel : ObservableObject
         span.TotalHours >= 1 ? $"{(int)span.TotalHours} h {span.Minutes:D2} min"
         : span.TotalMinutes >= 1 ? $"{(int)span.TotalMinutes} min {span.Seconds:D2} s"
         : $"{span.Seconds} s";
+}
+
+/// <summary>The tiles drawn under everything else on the map.</summary>
+public enum BaseMap
+{
+    /// <summary>OpenStreetMap: roads, towns and place names.</summary>
+    Map,
+
+    /// <summary>Sentinel-2 cloud-free satellite imagery.</summary>
+    Aerial,
 }

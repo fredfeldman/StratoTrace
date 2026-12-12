@@ -84,6 +84,9 @@ public sealed record AppSettings
     /// <summary>Draw a ring around the station at the farthest distance a sonde was received.</summary>
     public bool? MapShowRangeRing { get; init; }
 
+    /// <summary>The base map: "Map" (OpenStreetMap) or "Aerial" (satellite imagery).</summary>
+    public string? MapBaseMap { get; init; }
+
     /// <summary>The main window's normal (not maximised) bounds, in device-independent units.</summary>
     public double? WindowLeft { get; init; }
 

@@ -67,6 +67,12 @@
                 </TextBlock.Style>
             </TextBlock>
 
+            <Label Content="_Base map" VerticalAlignment="Center" Margin="12,0,0,0" Padding="0,0,4,0"
+                   Target="{Binding ElementName=BaseMapBox}" />
+            <ComboBox x:Name="BaseMapBox" Width="80"
+                      ToolTip="Map shows roads and towns from OpenStreetMap. Aerial shows cloud-free satellite imagery, sharp enough for fields and woods but not single trees."
+                      ItemsSource="{x:Static vm:MapViewModel.BaseMaps}" SelectedItem="{Binding BaseMap}" />
+
             <Button Content="_Zoom to flight" Margin="12,0,0,0" Padding="10,2"
                     Command="{Binding ZoomToFlightCommand}" />
             <Button Content="C_lear" Margin="6,0,0,0" Padding="10,2"
