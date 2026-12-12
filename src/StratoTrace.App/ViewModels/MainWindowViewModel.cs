@@ -209,7 +209,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
             or nameof(SettingsViewModel.SondeHubAntenna)
             or nameof(SettingsViewModel.SondeHubContactEmail)
             or nameof(SettingsViewModel.SondeHubShareStation)
-            or nameof(SettingsViewModel.SondeHubTestMode))
+            or nameof(SettingsViewModel.SondeHubTestMode)
+            or nameof(SettingsViewModel.AeroHubFeedEnabled)
+            or nameof(SettingsViewModel.AeroHubFeedPort)
+            or nameof(SettingsViewModel.AeroHubFeedAllowNetwork))
         {
             SaveSettings();
         }

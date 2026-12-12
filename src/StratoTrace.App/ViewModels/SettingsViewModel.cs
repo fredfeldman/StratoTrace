@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using StratoTrace.App.Services;
 using StratoTrace.Core;
+using StratoTrace.Data.AeroHub;
 using StratoTrace.Data.SondeHub;
 
 namespace StratoTrace.App.ViewModels;
@@ -14,16 +15,21 @@ public sealed partial class SettingsViewModel : ObservableObject
     public const string SoftwareName = "StratoTrace";
 
     private readonly SondeHubUploader _sondeHub;
+    private readonly AeroHubSondeFeed _aeroHub;
 
-    public SettingsViewModel(SondeHubUploader sondeHub)
+    public SettingsViewModel(SondeHubUploader sondeHub, AeroHubSondeFeed aeroHub)
     {
         _sondeHub = sondeHub;
+        _aeroHub = aeroHub;
+        _aeroHub.StatusChanged += (_, _) =>
+            App.Current?.Dispatcher.InvokeAsync(RefreshAeroHubStatus);
         _sondeHub.StatusChanged += (_, _) =>
             App.Current?.Dispatcher.InvokeAsync(RefreshSondeHubStatus);
         _sondeHub.CountsChanged += (_, _) =>
             App.Current?.Dispatcher.InvokeAsync(RefreshSondeHubStatus);
 
         RefreshSondeHubStatus();
+        RefreshAeroHubStatus();
     }
 
     [ObservableProperty]
@@ -93,6 +99,24 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private string? _sondeHubSummary;
 
+    /// <summary>Serve decoded sondes to AeroHub (a local HTTP snapshot and event stream).</summary>
+    [ObservableProperty]
+    private bool _aeroHubFeedEnabled;
+
+    [ObservableProperty]
+    private int _aeroHubFeedPort = AeroHubSondeFeed.DefaultPort;
+
+    /// <summary>Let AeroHub on another computer connect, not only one on this computer.</summary>
+    [ObservableProperty]
+    private bool _aeroHubFeedAllowNetwork;
+
+    [ObservableProperty]
+    private string _aeroHubStatus = string.Empty;
+
+    /// <summary>The address to enter in AeroHub, for the Copy button.</summary>
+    [ObservableProperty]
+    private string? _aeroHubFeedAddress;
+
     public static string SoftwareVersion { get; } = ReadVersion();
 
     public static string SondeHubLogDirectory { get; } = Path.Combine(
@@ -116,7 +140,12 @@ public sealed partial class SettingsViewModel : ObservableObject
             UnitSystem = units;
         }
 
+        AeroHubFeedEnabled = settings.AeroHubFeedEnabled ?? AeroHubFeedEnabled;
+        AeroHubFeedPort = settings.AeroHubFeedPort ?? AeroHubFeedPort;
+        AeroHubFeedAllowNetwork = settings.AeroHubFeedAllowNetwork ?? AeroHubFeedAllowNetwork;
+
         ConfigureSondeHub();
+        ConfigureAeroHub();
         UpdateDisplayPreferences();
     }
 
@@ -132,6 +161,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         SondeHubContactEmail = SondeHubContactEmail,
         SondeHubShareStation = SondeHubShareStation,
         SondeHubTestMode = SondeHubTestMode,
+        AeroHubFeedEnabled = AeroHubFeedEnabled,
+        AeroHubFeedPort = IsValidPort(AeroHubFeedPort) ? AeroHubFeedPort : settings.AeroHubFeedPort,
+        AeroHubFeedAllowNetwork = AeroHubFeedAllowNetwork,
         UnitSystem = UnitSystem.ToString(),
     };
 
@@ -222,6 +254,78 @@ public sealed partial class SettingsViewModel : ObservableObject
                 ? ", all held back (see Settings)"
                 : string.Empty;
         SondeHubSummary = $"SondeHub{(SondeHubTestMode ? " test" : string.Empty)}: {_sondeHub.FramesUploaded:N0} sent{problem}";
+    }
+
+    partial void OnAeroHubFeedEnabledChanged(bool value) => ConfigureAeroHub();
+
+    partial void OnAeroHubFeedPortChanged(int value) => ConfigureAeroHub();
+
+    partial void OnAeroHubFeedAllowNetworkChanged(bool value) => ConfigureAeroHub();
+
+    private static bool IsValidPort(int port) => port is >= 1024 and <= 65535;
+
+    private async void ConfigureAeroHub()
+    {
+        if (AeroHubFeedEnabled && !IsValidPort(AeroHubFeedPort))
+        {
+            await _aeroHub.ConfigureAsync(false, _aeroHub.Port, AeroHubFeedAllowNetwork);
+            RefreshAeroHubStatus();
+            return;
+        }
+
+        try
+        {
+            await _aeroHub.ConfigureAsync(AeroHubFeedEnabled, AeroHubFeedPort, AeroHubFeedAllowNetwork);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The app is closing.
+        }
+
+        RefreshAeroHubStatus();
+    }
+
+    private void RefreshAeroHubStatus()
+    {
+        if (!AeroHubFeedEnabled)
+        {
+            AeroHubStatus = "Off.";
+            AeroHubFeedAddress = null;
+            return;
+        }
+
+        if (!IsValidPort(AeroHubFeedPort))
+        {
+            AeroHubStatus = $"Port {AeroHubFeedPort} can't be used: choose one from 1024 to 65535.";
+            AeroHubFeedAddress = null;
+            return;
+        }
+
+        if (!_aeroHub.IsRunning)
+        {
+            AeroHubStatus = _aeroHub.LastError ?? "Starting...";
+            AeroHubFeedAddress = null;
+            return;
+        }
+
+        var host = AeroHubFeedAllowNetwork ? Environment.MachineName.ToLowerInvariant() : "localhost";
+        AeroHubFeedAddress = $"http://{host}:{_aeroHub.Port}";
+        var clients = _aeroHub.ClientCount switch
+        {
+            0 => "AeroHub not connected",
+            1 => "AeroHub connected",
+            var n => $"{n} clients connected",
+        };
+        AeroHubStatus = $"Serving {AeroHubFeedAddress}  |  {clients}";
+    }
+
+    [RelayCommand]
+    private void CopyAeroHubAddress()
+    {
+        if (AeroHubFeedAddress is { } address)
+        {
+            System.Windows.Clipboard.SetText(address);
+        }
     }
 
     [RelayCommand]

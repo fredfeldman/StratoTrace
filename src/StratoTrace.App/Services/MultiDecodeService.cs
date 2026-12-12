@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using StratoTrace.Core;
 using StratoTrace.Data;
+using StratoTrace.Data.AeroHub;
 using StratoTrace.Data.SondeHub;
 using StratoTrace.Decoders;
 
@@ -23,6 +24,7 @@ public sealed class MultiDecodeService : IAsyncDisposable
     private readonly SondeTrackService _tracks;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly SondeHubUploader _sondeHub;
+    private readonly AeroHubSondeFeed _aeroHub;
     private readonly ILogger<MultiDecodeService> _logger;
     private readonly DispatcherTimer _statsTimer;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -33,9 +35,11 @@ public sealed class MultiDecodeService : IAsyncDisposable
         SondeTrackService tracks,
         IServiceScopeFactory scopeFactory,
         SondeHubUploader sondeHub,
+        AeroHubSondeFeed aeroHub,
         ILogger<MultiDecodeService> logger)
     {
         _sondeHub = sondeHub;
+        _aeroHub = aeroHub;
         _session = session;
         _catalog = catalog;
         _tracks = tracks;
@@ -308,6 +312,7 @@ public sealed class MultiDecodeService : IAsyncDisposable
 
         _tracks.Publish(frame);
         _sondeHub.Enqueue(frame, channel.FrequencyMhz);
+        _aeroHub.Publish(frame, channel.FrequencyMhz);
 
         // Prefer the frequency the sonde reports it transmits on; the tuned channel can be a few
         // kHz off, and the catalogue is used to find this sonde again.

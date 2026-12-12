@@ -56,6 +56,12 @@ public sealed record AppSettings
 
     public bool? SondeHubTestMode { get; init; }
 
+    public bool? AeroHubFeedEnabled { get; init; }
+
+    public int? AeroHubFeedPort { get; init; }
+
+    public bool? AeroHubFeedAllowNetwork { get; init; }
+
     /// <summary>"Metric" or "Imperial".</summary>
     public string? UnitSystem { get; init; }
 

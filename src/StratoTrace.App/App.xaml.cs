@@ -12,6 +12,7 @@ using StratoTrace.App.Services;
 using StratoTrace.App.ViewModels;
 using StratoTrace.App.Views;
 using StratoTrace.Data;
+using StratoTrace.Data.AeroHub;
 using StratoTrace.Data.SondeHub;
 using StratoTrace.Decoders;
 using StratoTrace.Sdr;
@@ -197,6 +198,10 @@ public partial class App : Application
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "StratoTrace",
                 "sondehub")));
+
+        services.AddSingleton(provider => new AeroHubSondeFeed(
+            provider.GetRequiredService<ILogger<AeroHubSondeFeed>>(),
+            SettingsViewModel.SoftwareVersion));
 
         Directory.CreateDirectory(Path.GetDirectoryName(StratoTraceDbContext.DefaultDatabasePath)!);
         services.AddDbContext<StratoTraceDbContext>(options =>

@@ -80,6 +80,23 @@
                 <Button Content="Open upload logs" Padding="8,2" Command="{Binding OpenSondeHubLogCommand}" />
                 <TextBlock Text="{Binding SondeHubStatus}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" />
             </StackPanel>
+
+            <TextBlock Text="AeroHub" FontWeight="SemiBold" Margin="0,20,0,6" />
+            <CheckBox Content="Share decoded sondes with _AeroHub"
+                      IsChecked="{Binding AeroHubFeedEnabled}" Margin="0,0,0,6" />
+            <StackPanel Orientation="Horizontal">
+                <Label Content="_Port" Padding="0,4" Width="150" Target="{Binding ElementName=AeroHubPortBox}" />
+                <TextBox x:Name="AeroHubPortBox" Width="80" Text="{Binding AeroHubFeedPort, UpdateSourceTrigger=LostFocus}" />
+            </StackPanel>
+            <CheckBox Content="Allow AeroHub on other computers on my network to connect"
+                      IsChecked="{Binding AeroHubFeedAllowNetwork}" Margin="0,8,0,0" />
+            <TextBlock TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left" Margin="0,6,0,0" Style="{StaticResource Hint}"
+                       Text="In AeroHub, enter the address below under RadioSonde Telemetry, StratoTrace Receiver Feed, and select Connect. AeroHub then shows every sonde StratoTrace decodes, live. Recordings replayed from file are not shared. Allowing other computers may make Windows ask to let StratoTrace through the firewall; the feed is read-only." />
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <Button Content="Copy address" Padding="8,2" Command="{Binding CopyAeroHubAddressCommand}"
+                        AutomationProperties.Name="Copy the AeroHub feed address" />
+                <TextBlock Text="{Binding AeroHubStatus}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" />
+            </StackPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

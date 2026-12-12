@@ -1,6 +1,6 @@
 # StratoTrace User Manual
 
-Version 1.0.5
+Version 1.1.0
 
 StratoTrace receives weather-balloon radiosondes with a software-defined radio (SDR), decodes their telemetry, and tracks each flight on a map. It can decode several sondes at once, predicts where each one will land, keeps a catalogue of every sonde it has heard, and can share what it receives with [SondeHub](https://tracker.sondehub.org).
 
@@ -39,7 +39,7 @@ You don't need .NET: the installer includes everything StratoTrace runs on.
 ## 2. Installing
 
 1. Install PothosSDR (or another SoapySDR) and, for SDRplay radios, the SDRplay API.
-2. Run `StratoTrace-1.0.5-Setup.exe`.
+2. Run `StratoTrace-1.1.0-Setup.exe`.
 3. Accept the licence (GPL-3.0), read the notes page, and choose where to install. StratoTrace installs just for you, with no administrator prompt; the default folder is `%LOCALAPPDATA%\Programs\StratoTrace`.
 4. Optionally tick **Create a desktop shortcut**, then finish. StratoTrace can start straight away.
 
@@ -316,6 +316,19 @@ Uploads are sent in batches every 15 seconds (every 30 seconds for DFM sondes). 
 **New software needs SondeHub's approval.** SondeHub only accepts data from software it has checked. Until it has approved StratoTrace, it refuses uploads. Keep **Test mode** on, collect at least 30 minutes of upload logs for each sonde type, and send them to support@sondehub.org. Turn test mode off once SondeHub has approved StratoTrace. The status line next to **Open upload logs** shows how uploading is going, including any refusals and why frames were held back (for example, a PC clock that is wrong or a sonde without a GPS fix). The status bar at the bottom of the window also shows a short SondeHub summary while uploading is on.
 
 Data uploaded to SondeHub is shared under the CC BY-SA licence.
+
+### AeroHub
+
+[AeroHub](https://github.com/fredfeldman/AeroHub) is an aviation monitoring console. StratoTrace can share the sondes it decodes with it, so they appear live on AeroHub's map and in its RadioSonde Telemetry panel alongside aircraft.
+
+- **Share decoded sondes with AeroHub:** turn sharing on. StratoTrace then serves a small read-only feed that AeroHub connects to.
+- **Port:** the port the feed listens on, 5158 unless you change it. Choose another if the status line says the port is in use.
+- **Allow AeroHub on other computers on my network to connect:** off, only AeroHub on this computer can connect. Turn it on when AeroHub runs on another PC; Windows may ask whether to let StratoTrace through the firewall. Only private network addresses are accepted by AeroHub.
+- **Copy address:** copies the address to enter in AeroHub, for example `http://localhost:5158`.
+
+In AeroHub, go to **RadioSonde Telemetry**, enter the address under **StratoTrace Receiver Feed**, and select **Connect**. AeroHub remembers it and reconnects by itself whenever StratoTrace is running; the status line here shows whether AeroHub is connected.
+
+Each sonde's latest frame is sent when AeroHub connects, then every new frame as it is decoded. Frames from replayed recordings and frames without a GPS fix aren't shared. For programs other than AeroHub: `GET /api/sondes` returns the latest frame of each sonde heard in the last 15 minutes as JSON, and `GET /events` is a server-sent event stream with one `sonde` event per frame.
 
 ## 11. Getting good reception
 
