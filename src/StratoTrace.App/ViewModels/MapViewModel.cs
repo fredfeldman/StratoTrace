@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using StratoTrace.App.Services;
 using StratoTrace.Core;
 using StratoTrace.Data;
+using StratoTrace.Data.SondeHub;
 using StratoTrace.Export;
 
 namespace StratoTrace.App.ViewModels;
@@ -15,6 +16,9 @@ public sealed partial class MapViewModel : ObservableObject
 {
     private readonly SondeTrackService _tracks;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly ChaseVehicleFeed _chaseFeed;
+    private readonly ChaseVehicleTracker _chaseTracker = new();
+    private ChaseVehicleFetch? _lastChaseFetch;
     private readonly LandingPredictor _predictor = new();
     private readonly DispatcherTimer _redrawTimer;
     private volatile bool _dirty;
@@ -22,10 +26,13 @@ public sealed partial class MapViewModel : ObservableObject
     public MapViewModel(
         SondeTrackService tracks,
         SettingsViewModel settings,
-        IServiceScopeFactory scopeFactory)
+        IServiceScopeFactory scopeFactory,
+        ChaseVehicleFeed chaseFeed)
     {
         _tracks = tracks;
         _scopeFactory = scopeFactory;
+        _chaseFeed = chaseFeed;
+        _chaseFeed.Fetched += OnChaseVehiclesFetched;
         ReceiverLatitude = settings.ReceiverLatitude;
         ReceiverLongitude = settings.ReceiverLongitude;
         settings.PropertyChanged += (_, e) =>
@@ -64,6 +71,12 @@ public sealed partial class MapViewModel : ObservableObject
             if (++_ticks % 4 == 0)
             {
                 FormatPrediction();
+            }
+
+            // Drop chase cars that stop reporting, and follow the sondes they're searched around.
+            if (_ticks % 20 == 0 && ShowChaseVehicles)
+            {
+                RefreshChaseVehicles();
             }
 
             if (!_dirty)
@@ -129,6 +142,17 @@ public sealed partial class MapViewModel : ObservableObject
     [ObservableProperty]
     private string _predictionSummary = "No landing prediction yet.";
 
+    /// <summary>Draw the SondeHub chase cars near the station or the sondes.</summary>
+    [ObservableProperty]
+    private bool _showChaseVehicles;
+
+    /// <summary>The chase cars to draw.</summary>
+    public IReadOnlyList<ChaseVehicle> ChaseVehicles { get; private set; } = [];
+
+    /// <summary>A short note on the chase cars: how many, or why there are none.</summary>
+    [ObservableProperty]
+    private string _chaseStatus = string.Empty;
+
     /// <summary>Simulated descent path, for the map to draw.</summary>
     public LandingPrediction? Prediction { get; private set; }
 
@@ -176,6 +200,7 @@ public sealed partial class MapViewModel : ObservableObject
         FollowTarget = settings.MapFollow ?? FollowTarget;
         ShowTrack = settings.MapShowTrack ?? ShowTrack;
         ShowPrediction = settings.MapShowPrediction ?? ShowPrediction;
+        ShowChaseVehicles = settings.MapShowChaseVehicles ?? ShowChaseVehicles;
         ClearedAt = settings.FlightsClearedAt;
     }
 
@@ -186,6 +211,7 @@ public sealed partial class MapViewModel : ObservableObject
         MapFollow = FollowTarget,
         MapShowTrack = ShowTrack,
         MapShowPrediction = ShowPrediction,
+        MapShowChaseVehicles = ShowChaseVehicles,
         FlightsClearedAt = ClearedAt,
     };
 
@@ -345,6 +371,89 @@ public sealed partial class MapViewModel : ObservableObject
             SelectAutomatically(live);
         }
         else
+        {
+            MapDataChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    partial void OnShowChaseVehiclesChanged(bool value)
+    {
+        _chaseFeed.SetEnabled(value);
+        if (value)
+        {
+            ChaseStatus = "Asking SondeHub for chase vehicles...";
+            return;
+        }
+
+        _chaseTracker.Clear();
+        _lastChaseFetch = null;
+        ChaseVehicles = [];
+        ChaseStatus = string.Empty;
+        MapDataChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnChaseVehiclesFetched(object? sender, ChaseVehicleFetch fetch) =>
+        App.Current?.Dispatcher.InvokeAsync(() =>
+        {
+            if (!ShowChaseVehicles)
+            {
+                return;
+            }
+
+            _lastChaseFetch = fetch;
+            if (fetch.Vehicles is { } vehicles)
+            {
+                _chaseTracker.Update(vehicles);
+            }
+
+            RefreshChaseVehicles();
+        });
+
+    /// <summary>Where to look for chase cars: the station, and the sondes on the map now.</summary>
+    private IEnumerable<ChaseSearchPoint> ChaseSearchPoints()
+    {
+        if (HasReceiverLocation)
+        {
+            yield return new ChaseSearchPoint(ReceiverLatitude, ReceiverLongitude);
+        }
+
+        // Sondes heard in this session, and the one chosen; not every reloaded old flight.
+        foreach (var entry in Flights.Where(entry => !entry.IsSaved || ReferenceEquals(entry, SelectedFlight)))
+        {
+            if (entry.Track.Latest is { } latest)
+            {
+                yield return new ChaseSearchPoint(latest.Latitude, latest.Longitude);
+            }
+
+            if (ReferenceEquals(entry, SelectedFlight) && Prediction is { } prediction)
+            {
+                yield return new ChaseSearchPoint(prediction.Latitude, prediction.Longitude);
+            }
+        }
+    }
+
+    private void RefreshChaseVehicles()
+    {
+        var now = DateTimeOffset.UtcNow;
+        _chaseTracker.Expire(now);
+        var points = ChaseSearchPoints().ToList();
+        var near = _chaseTracker.Near(points, now);
+        var changed = !near.SequenceEqual(ChaseVehicles);
+        ChaseVehicles = near;
+
+        var fetch = _lastChaseFetch;
+        var units = DisplayPreferences.Current;
+        var radius = $"{Units.Convert(Quantity.Distance, _chaseTracker.RadiusMeters, units.UnitSystem):F0} {units.DistanceUnit}";
+        ChaseStatus = fetch switch
+        {
+            null => "Asking SondeHub for chase vehicles...",
+            _ when points.Count == 0 => "No station position or sonde to look for chase vehicles around.",
+            { Succeeded: false } => $"Chase vehicles: {fetch.Error}. Trying again in {ChaseVehicleFeed.PollInterval.TotalSeconds:F0} s.",
+            _ when near.Count == 0 => $"No chase vehicles within {radius}.",
+            _ => $"{near.Count} chase vehicle(s) within {radius}.",
+        };
+
+        if (changed)
         {
             MapDataChanged?.Invoke(this, EventArgs.Empty);
         }

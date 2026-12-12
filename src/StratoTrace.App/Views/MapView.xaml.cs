@@ -27,6 +27,19 @@ public partial class MapView : UserControl
     private const string LaunchSiteLayerName = "launch-sites";
     private const string PredictionLayerName = "prediction";
     private const string ReceivedPointsLayerName = "received-points";
+    private const string ChaseLayerName = "chase-vehicles";
+
+    /// <summary>A small car seen from the side, so chase vehicles don't look like sondes or stations.</summary>
+    private const string CarSvg =
+        "svg-content://<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"34\" height=\"22\" viewBox=\"0 0 34 22\">" +
+        "<path d=\"M3 15 L3 11 Q3 9 5 9 L9 9 L12 4 Q13 3 15 3 L23 3 Q25 3 26 4 L29 9 Q32 9 32 12 L32 15 Q32 16 31 16 L3 16 Z\" " +
+        "fill=\"#B0249C\" stroke=\"white\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/>" +
+        "<path d=\"M13 9 L15 5 L19 5 L19 9 Z M21 9 L21 5 L24 5 L26.5 9 Z\" fill=\"#D8F0FF\"/>" +
+        "<circle cx=\"9\" cy=\"16\" r=\"3.5\" fill=\"#222\" stroke=\"white\" stroke-width=\"1.5\"/>" +
+        "<circle cx=\"26\" cy=\"16\" r=\"3.5\" fill=\"#222\" stroke=\"white\" stroke-width=\"1.5\"/>" +
+        "</svg>";
+
+    private static readonly ImageStyle CarStyle = new() { Image = CarSvg, SymbolScale = 1.0 };
 
     /// <summary>The map features of one flight, extended as frames arrive instead of rebuilt.</summary>
     private sealed class Trace
@@ -53,6 +66,7 @@ public partial class MapView : UserControl
     private MemoryLayer? _launchSiteLayer;
     private MemoryLayer? _predictionLayer;
     private MemoryLayer? _landingLayer;
+    private MemoryLayer? _chaseLayer;
     private FlightTrack? _centredTrack;
     private int _centredPointCount;
 
@@ -131,12 +145,16 @@ public partial class MapView : UserControl
             },
         };
 
+        // Each car has its own label, so the layer styles per feature.
+        _chaseLayer = new MemoryLayer(ChaseLayerName) { Style = null };
+
         Map.Map.Layers.Add(_trackLayer);
         Map.Map.Layers.Add(_receivedPointsLayer);
         Map.Map.Layers.Add(_predictionLayer);
         Map.Map.Layers.Add(_landingLayer);
         Map.Map.Layers.Add(_receiverLayer);
         Map.Map.Layers.Add(_launchSiteLayer);
+        Map.Map.Layers.Add(_chaseLayer);
         Map.Map.Layers.Add(_positionLayer);
 
         // Start on the station, so the map opens on the user's own area; Europe without one.
@@ -286,6 +304,7 @@ public partial class MapView : UserControl
         }
 
         DrawTraces();
+        DrawChaseVehicles();
 
         var track = _viewModel.SelectedTrack;
         var points = track?.Snapshot();
@@ -435,6 +454,33 @@ public partial class MapView : UserControl
         }
 
         return trace;
+    }
+
+    /// <summary>Draws each chase car as a car symbol with its callsign beside it.</summary>
+    private void DrawChaseVehicles()
+    {
+        if (_viewModel is null || _chaseLayer is null)
+        {
+            return;
+        }
+
+        _chaseLayer.Features = [
+            .. _viewModel.ChaseVehicles.Select(vehicle =>
+            {
+                var (x, y) = SphericalMercator.FromLonLat(vehicle.Longitude, vehicle.Latitude);
+                var feature = new PointFeature(new MPoint(x, y));
+                feature.Styles.Add(CarStyle);
+                feature.Styles.Add(new LabelStyle
+                {
+                    Text = vehicle.Callsign,
+                    Offset = new Offset(0, -20),
+                    Font = new Font { Size = 11 },
+                    ForeColor = Color.FromArgb(255, 120, 20, 105),
+                    BackColor = new Brush(Color.FromArgb(200, 255, 255, 255)),
+                    Halo = new Pen(Color.White, 1),
+                });
+                return (IFeature)feature;
+            })];
     }
 
     private void DrawPrediction()

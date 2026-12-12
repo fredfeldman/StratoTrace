@@ -37,6 +37,20 @@
                       IsChecked="{Binding ShowReceivedPoints}" />
             <CheckBox Content="_Predict landing" VerticalAlignment="Center" Margin="12,0,0,0"
                       IsChecked="{Binding ShowPrediction}" />
+            <CheckBox Content="_Chase vehicles" VerticalAlignment="Center" Margin="12,0,0,0"
+                      ToolTip="Show SondeHub chase cars near your station or the sondes. StratoTrace only reads their positions; it sends nothing."
+                      IsChecked="{Binding ShowChaseVehicles}" />
+            <TextBlock VerticalAlignment="Center" Margin="6,0,0,0" Text="{Binding ChaseStatus}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ChaseStatus}" Value="">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
 
             <Button Content="_Zoom to flight" Margin="12,0,0,0" Padding="10,2"
                     Command="{Binding ZoomToFlightCommand}" />

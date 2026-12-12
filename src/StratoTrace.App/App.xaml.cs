@@ -199,6 +199,14 @@ public partial class App : Application
                 "StratoTrace",
                 "sondehub")));
 
+        services.AddSingleton(provider => new ChaseVehicleFeed(
+            new HttpClient(new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All })
+            {
+                Timeout = TimeSpan.FromSeconds(20),
+            },
+            provider.GetRequiredService<ILogger<ChaseVehicleFeed>>(),
+            $"{SettingsViewModel.SoftwareName}/{SettingsViewModel.SoftwareVersion}"));
+
         services.AddSingleton(provider => new AeroHubSondeFeed(
             provider.GetRequiredService<ILogger<AeroHubSondeFeed>>(),
             SettingsViewModel.SoftwareVersion));

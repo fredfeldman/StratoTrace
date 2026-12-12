@@ -234,6 +234,7 @@ The map shows OpenStreetMap. Map tiles are downloaded from the internet and kept
 - **Show track:** draw the flight's path.
 - **Received frames:** mark each position where a frame was received. Gaps in the dots show where reception dropped out.
 - **Predict landing:** calculate and draw the predicted descent and landing spot.
+- **Chase vehicles:** show the cars chasing sondes, as reported to SondeHub by other users' chase apps. Each one is drawn as a purple car with its callsign. Only cars within 300 km (186 mi) of your station, a sonde heard in this session or the predicted landing spot are shown. StratoTrace asks SondeHub every 30 seconds and drops a car that hasn't reported for 10 minutes. It only reads positions; it never sends anything to SondeHub. A note beside the box says how many cars are shown, or why there are none, for example if SondeHub can't be reached. It's off by default.
 
 These options take effect straight away and are remembered.
 - **Zoom to flight:** fit the selected flight on the map.

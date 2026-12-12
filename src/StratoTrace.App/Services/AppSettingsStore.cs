@@ -78,6 +78,9 @@ public sealed record AppSettings
 
     public bool? MapShowPrediction { get; init; }
 
+    /// <summary>Show SondeHub chase cars on the map. Off unless the user turns it on.</summary>
+    public bool? MapShowChaseVehicles { get; init; }
+
     /// <summary>The main window's normal (not maximised) bounds, in device-independent units.</summary>
     public double? WindowLeft { get; init; }
 
