@@ -81,6 +81,9 @@ public sealed record AppSettings
     /// <summary>Show SondeHub chase cars on the map. Off unless the user turns it on.</summary>
     public bool? MapShowChaseVehicles { get; init; }
 
+    /// <summary>Draw a ring around the station at the farthest distance a sonde was received.</summary>
+    public bool? MapShowRangeRing { get; init; }
+
     /// <summary>The main window's normal (not maximised) bounds, in device-independent units.</summary>
     public double? WindowLeft { get; init; }
 

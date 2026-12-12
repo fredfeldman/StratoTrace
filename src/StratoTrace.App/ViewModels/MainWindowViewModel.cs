@@ -71,6 +71,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 or nameof(MapViewModel.ShowTrack)
                 or nameof(MapViewModel.ShowPrediction)
                 or nameof(MapViewModel.ShowChaseVehicles)
+                or nameof(MapViewModel.ShowRangeRing)
                 or nameof(MapViewModel.ClearedAt))
             {
                 SaveSettings();

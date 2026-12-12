@@ -28,6 +28,9 @@ public partial class MapView : UserControl
     private const string PredictionLayerName = "prediction";
     private const string ReceivedPointsLayerName = "received-points";
     private const string ChaseLayerName = "chase-vehicles";
+    private const string RangeLayerName = "range-ring";
+
+    private static readonly Color RangeColor = Color.FromArgb(220, 30, 140, 80);
 
     /// <summary>A small car seen from the side, so chase vehicles don't look like sondes or stations.</summary>
     private const string CarSvg =
@@ -123,6 +126,7 @@ public partial class MapView : UserControl
     private MemoryLayer? _receivedPointsLayer;
     private MemoryLayer? _positionLayer;
     private MemoryLayer? _receiverLayer;
+    private MemoryLayer? _rangeLayer;
     private MemoryLayer? _launchSiteLayer;
     private MemoryLayer? _predictionLayer;
     private MemoryLayer? _landingLayer;
@@ -159,6 +163,9 @@ public partial class MapView : UserControl
 
         // Styled per feature: the marker follows the flight's phase.
         _positionLayer = new MemoryLayer(PositionLayerName) { Style = null };
+
+        // The ring and its label are styled per feature.
+        _rangeLayer = new MemoryLayer(RangeLayerName) { Style = null };
 
         _receiverLayer = new MemoryLayer(ReceiverLayerName)
         {
@@ -201,6 +208,7 @@ public partial class MapView : UserControl
         // Each car has its own label, so the layer styles per feature.
         _chaseLayer = new MemoryLayer(ChaseLayerName) { Style = null };
 
+        Map.Map.Layers.Add(_rangeLayer);
         Map.Map.Layers.Add(_trackLayer);
         Map.Map.Layers.Add(_receivedPointsLayer);
         Map.Map.Layers.Add(_predictionLayer);
@@ -358,6 +366,7 @@ public partial class MapView : UserControl
 
         DrawTraces();
         DrawChaseVehicles();
+        DrawRangeRing();
 
         var track = _viewModel.SelectedTrack;
         var points = track?.Snapshot();
@@ -512,6 +521,57 @@ public partial class MapView : UserControl
     }
 
     /// <summary>Draws each chase car as a car symbol with its callsign beside it.</summary>
+    /// <summary>A ring around the station at the farthest reception, labelled at its northern point.</summary>
+    private void DrawRangeRing()
+    {
+        if (_viewModel is null || _rangeLayer is null)
+        {
+            return;
+        }
+
+        if (!_viewModel.ShowRangeRing || !_viewModel.HasReceiverLocation || _viewModel.RangeRecord is not { } best)
+        {
+            _rangeLayer.Features = [];
+            return;
+        }
+
+        var circle = ReceptionRange.Circle(_viewModel.ReceiverLatitude, _viewModel.ReceiverLongitude, best.DistanceMeters);
+        var coordinates = circle
+            .Select(point =>
+            {
+                var (x, y) = SphericalMercator.FromLonLat(point.Longitude, point.Latitude);
+                return new Coordinate(x, y);
+            })
+            .ToArray();
+
+        var ring = new GeometryFeature { Geometry = new LineString(coordinates) };
+        ring.Styles.Add(new VectorStyle { Line = new Pen(RangeColor, 2) { PenStyle = PenStyle.LongDash } });
+
+        var top = coordinates[0];
+        var label = new PointFeature(new MPoint(top.X, top.Y));
+        label.Styles.Add(new LabelStyle
+        {
+            Text = $"Farthest reception {DisplayPreferences.Current.Format(Quantity.Distance, best.DistanceMeters)}",
+            Font = new Font { Size = 11 },
+            ForeColor = RangeColor,
+            BackColor = new Brush(Color.FromArgb(200, 255, 255, 255)),
+            Halo = new Pen(Color.White, 1),
+        });
+
+        // Where the record was set.
+        var (bx, by) = SphericalMercator.FromLonLat(best.Longitude, best.Latitude);
+        var spot = new PointFeature(new MPoint(bx, by));
+        spot.Styles.Add(new SymbolStyle
+        {
+            SymbolType = SymbolType.Ellipse,
+            SymbolScale = 0.35,
+            Fill = new Brush(RangeColor),
+            Outline = new Pen(Color.White, 1.5),
+        });
+
+        _rangeLayer.Features = [ring, label, spot];
+    }
+
     private void DrawChaseVehicles()
     {
         if (_viewModel is null || _chaseLayer is null)

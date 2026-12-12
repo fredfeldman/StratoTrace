@@ -43,6 +43,9 @@ public sealed partial class MapViewModel : ObservableObject
                 ReceiverLatitude = settings.ReceiverLatitude;
                 ReceiverLongitude = settings.ReceiverLongitude;
                 MapDataChanged?.Invoke(this, EventArgs.Empty);
+
+                // The record is measured from the station, so a new position needs it worked out again.
+                _ = RebuildRangeAsync(delay: TimeSpan.FromSeconds(1));
             }
         };
         _tracks.TrackAdded += OnTrackAdded;
@@ -55,6 +58,7 @@ public sealed partial class MapViewModel : ObservableObject
             if (e.PropertyName == nameof(DisplayPreferences.Revision))
             {
                 RefreshSummary();
+                UpdateRangeStatus();
                 MapDataChanged?.Invoke(this, EventArgs.Empty);
             }
         };
@@ -201,6 +205,7 @@ public sealed partial class MapViewModel : ObservableObject
         ShowTrack = settings.MapShowTrack ?? ShowTrack;
         ShowPrediction = settings.MapShowPrediction ?? ShowPrediction;
         ShowChaseVehicles = settings.MapShowChaseVehicles ?? ShowChaseVehicles;
+        ShowRangeRing = settings.MapShowRangeRing ?? ShowRangeRing;
         ClearedAt = settings.FlightsClearedAt;
     }
 
@@ -212,6 +217,7 @@ public sealed partial class MapViewModel : ObservableObject
         MapShowTrack = ShowTrack,
         MapShowPrediction = ShowPrediction,
         MapShowChaseVehicles = ShowChaseVehicles,
+        MapShowRangeRing = ShowRangeRing,
         FlightsClearedAt = ClearedAt,
     };
 
@@ -230,6 +236,105 @@ public sealed partial class MapViewModel : ObservableObject
         {
             Serilog.Log.Warning(ex, "Could not reload saved flights");
         }
+
+        await RebuildRangeAsync(TimeSpan.Zero);
+    }
+
+    // ---- Farthest reception ----
+
+    private ReceptionRange? _range;
+    private int _rangeVersion;
+
+    /// <summary>Draw a ring around the station at the farthest distance a sonde was received.</summary>
+    [ObservableProperty]
+    private bool _showRangeRing = true;
+
+    /// <summary>The station's farthest reception, or null when there is none or no station position.</summary>
+    public ReceptionRecord? RangeRecord => _range?.Best;
+
+    /// <summary>The farthest reception in words, beside the Range ring box.</summary>
+    [ObservableProperty]
+    private string _rangeStatus = string.Empty;
+
+    partial void OnShowRangeRingChanged(bool value)
+    {
+        UpdateRangeStatus();
+        MapDataChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Works the record out again from every saved flight log, including flights cleared from the
+    /// map. Replays are never logged, so they never count.
+    /// </summary>
+    private async Task RebuildRangeAsync(TimeSpan delay)
+    {
+        var version = Interlocked.Increment(ref _rangeVersion);
+        if (delay > TimeSpan.Zero)
+        {
+            // Latitude and longitude change one after the other while the station is edited.
+            await Task.Delay(delay);
+            if (version != Volatile.Read(ref _rangeVersion))
+            {
+                return;
+            }
+        }
+
+        if (!HasReceiverLocation)
+        {
+            _range = null;
+            UpdateRangeStatus();
+            MapDataChanged?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        var range = new ReceptionRange(ReceiverLatitude, ReceiverLongitude);
+        try
+        {
+            await Task.Run(() => range.ConsiderAll(FlightHistory.Load(notBefore: null)));
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "Could not read saved flights for the reception range");
+        }
+
+        if (version != Volatile.Read(ref _rangeVersion))
+        {
+            return;
+        }
+
+        // Frames heard while the logs were read are in the tracks too.
+        foreach (var track in _tracks.Tracks.Where(track => !track.IsReplay))
+        {
+            foreach (var point in track.Snapshot())
+            {
+                range.Consider(track.SerialNumber, point.Latitude, point.Longitude, point.AltitudeMeters, point.Timestamp);
+            }
+        }
+
+        _range = range;
+        UpdateRangeStatus();
+        MapDataChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void UpdateRangeStatus()
+    {
+        if (!ShowRangeRing)
+        {
+            RangeStatus = string.Empty;
+            return;
+        }
+
+        if (!HasReceiverLocation)
+        {
+            RangeStatus = "Set your station's position in Settings to see it.";
+            return;
+        }
+
+        var units = DisplayPreferences.Current;
+        RangeStatus = _range?.Best is { } best
+            ? $"Farthest: {units.Format(Quantity.Distance, best.DistanceMeters)}, {best.SerialNumber} on " +
+              $"{best.Timestamp.LocalDateTime:d MMM yyyy}"
+            : "No sonde received from this station yet.";
     }
 
     [RelayCommand]
@@ -501,6 +606,15 @@ public sealed partial class MapViewModel : ObservableObject
 
     private void OnTrackUpdated(object? sender, TrackUpdatedEventArgs e)
     {
+        if (_range?.Consider(e.Telemetry) == true)
+        {
+            App.Current?.Dispatcher.InvokeAsync(() =>
+            {
+                UpdateRangeStatus();
+                MapDataChanged?.Invoke(this, EventArgs.Empty);
+            });
+        }
+
         if (ReferenceEquals(SelectedTrack, e.Track))
         {
             _dirty = true;

@@ -52,6 +52,21 @@
                 </TextBlock.Style>
             </TextBlock>
 
+            <CheckBox Content="Ra_nge ring" VerticalAlignment="Center" Margin="12,0,0,0"
+                      ToolTip="Draw a ring around your station at the farthest distance a sonde has been received live. Replays don't count."
+                      IsChecked="{Binding ShowRangeRing}" />
+            <TextBlock VerticalAlignment="Center" Margin="6,0,0,0" Text="{Binding RangeStatus}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding RangeStatus}" Value="">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+
             <Button Content="_Zoom to flight" Margin="12,0,0,0" Padding="10,2"
                     Command="{Binding ZoomToFlightCommand}" />
             <Button Content="C_lear" Margin="6,0,0,0" Padding="10,2"
