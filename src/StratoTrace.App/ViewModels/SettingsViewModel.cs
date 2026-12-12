@@ -113,8 +113,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private string _aeroHubStatus = string.Empty;
 
-    /// <summary>The address to enter in AeroHub, for the Copy button.</summary>
+    /// <summary>The address to enter in AeroHub, for the Copy button; null while the feed is off.</summary>
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CopyAeroHubAddressCommand))]
     private string? _aeroHubFeedAddress;
 
     public static string SoftwareVersion { get; } = ReadVersion();
@@ -319,7 +320,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         AeroHubStatus = $"Serving {AeroHubFeedAddress}  |  {clients}";
     }
 
-    [RelayCommand]
+    private bool CanCopyAeroHubAddress() => AeroHubFeedAddress is not null;
+
+    [RelayCommand(CanExecute = nameof(CanCopyAeroHubAddress))]
     private void CopyAeroHubAddress()
     {
         if (AeroHubFeedAddress is { } address)
