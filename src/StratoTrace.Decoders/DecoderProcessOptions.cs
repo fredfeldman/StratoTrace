@@ -53,6 +53,20 @@ public sealed record DecoderProcessOptions
     /// </summary>
     public TimeSpan StableRunTime { get; init; } = TimeSpan.FromMinutes(1);
 
+    /// <summary>
+    /// The types whose decoder has an error-correction switch. The rs1729 decoders take any option
+    /// they don't know as the name of the input file and exit at once, so an M10/M20 decoder
+    /// given "--ecc" never decoded anything.
+    /// </summary>
+    private static bool HasEccOption(SondeType type) => type is SondeType.Rs41 or SondeType.Rs92
+        or SondeType.Dfm09 or SondeType.Dfm17 or SondeType.Imet54 or SondeType.Lms6
+        or SondeType.MeiseiIms100 or SondeType.MeiseiRs11g;
+
+    /// <summary>The types whose decoder has "--ptu". lms6Xmod has none; it always sends what it has.</summary>
+    private static bool HasPtuOption(SondeType type) => type is SondeType.Rs41 or SondeType.Rs92
+        or SondeType.Dfm09 or SondeType.Dfm17 or SondeType.M10 or SondeType.M20 or SondeType.Imet54
+        or SondeType.MeiseiIms100 or SondeType.MeiseiRs11g;
+
     public IReadOnlyList<string> BuildArguments()
     {
         var arguments = new List<string>();
@@ -60,7 +74,7 @@ public sealed record DecoderProcessOptions
         // rs1729 parses options left to right and the last one wins. In rs41mod/rs92mod "--json"
         // itself selects ecc level 2, and a later plain "--ecc" would lower it back to level 1,
         // so the ecc flag must come before "--json" (and asks for level 2 explicitly there).
-        if (ErrorCorrection)
+        if (ErrorCorrection && HasEccOption(SondeType))
         {
             arguments.Add(SondeType is SondeType.Rs41 or SondeType.Rs92 ? "--ecc2" : "--ecc");
         }
@@ -75,7 +89,7 @@ public sealed record DecoderProcessOptions
             arguments.Add("--ecc3");
         }
 
-        if (Ptu)
+        if (Ptu && HasPtuOption(SondeType))
         {
             arguments.Add("--ptu");
         }
