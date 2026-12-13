@@ -79,6 +79,7 @@ public static class SondeJsonParser
                 ReportedTimestamp = reported is { } sent && sent != timestamp ? sent : null,
                 TimeReference = string.IsNullOrEmpty(reference) ? null : reference,
                 TimeFromReceiverClock = reported is null,
+                PositionReference = GetString(root, "ref_position")?.Trim() is { Length: > 0 } positionReference ? positionReference : null,
                 Latitude = latitude,
                 Longitude = longitude,
                 AltitudeMeters = altitude,

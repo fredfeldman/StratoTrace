@@ -98,4 +98,14 @@ public class SondeIdentityTests
 
         Assert.True(telemetry!.TimeFromReceiverClock);
     }
+
+    [Fact]
+    public void PositionReference_IsRead()
+    {
+        const string line = """{ "type": "RS41", "frame": 5, "id": "S1720982", "datetime": "2026-12-06T12:00:18Z", "ref_position": "GPS", "lat": 32.9, "lon": -97.0, "alt": 1000 }""";
+
+        Assert.True(SondeJsonParser.TryParse(line, out var telemetry));
+
+        Assert.Equal("GPS", telemetry!.PositionReference);
+    }
 }

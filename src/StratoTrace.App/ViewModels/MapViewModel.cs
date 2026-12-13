@@ -566,7 +566,7 @@ public sealed partial class MapViewModel : ObservableObject
         {
             null => "Asking SondeHub for chase vehicles...",
             _ when points.Count == 0 => "No station position or sonde to look for chase vehicles around.",
-            { Succeeded: false } => $"Chase vehicles: {fetch.Error}. Trying again in {ChaseVehicleFeed.PollInterval.TotalSeconds:F0} s.",
+            { Succeeded: false } => $"Chase vehicles: {fetch.Error}.",
             _ when near.Count == 0 => $"No chase vehicles within {radius}.",
             _ => $"{near.Count} chase vehicle(s) within {radius}.",
         };

@@ -52,7 +52,19 @@
 
             <TextBlock Text="SondeHub" FontWeight="SemiBold" Margin="0,20,0,6" />
             <CheckBox Content="Upload decoded sondes to SondeHub (tracker.sondehub.org)"
-                      IsChecked="{Binding SondeHubEnabled}" Margin="0,0,0,6" />
+                      IsChecked="{Binding SondeHubEnabled}"
+                      IsEnabled="{Binding CanUploadToSondeHub}" Margin="0,0,0,2" />
+            <TextBlock Text="Disabled until SondeHub has validated StratoTrace's sample data." Margin="20,0,0,6">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding CanUploadToSondeHub}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="150" />
@@ -75,7 +87,7 @@
             <CheckBox Content="Test mode: SondeHub checks the sonde data but does not store it, and your station is not listed"
                       IsChecked="{Binding SondeHubTestMode}" Margin="0,4,0,0" />
             <TextBlock TextWrapping="Wrap" MaxWidth="640" HorizontalAlignment="Left" Margin="0,6,0,0" Style="{StaticResource Hint}"
-                       Text="SondeHub blocks uploads from new software until it has checked sample data. Keep test mode on, send the logs below to support@sondehub.org (at least 30 minutes for each sonde type), and turn test mode off once SondeHub has allowed StratoTrace. Recordings replayed from file are never uploaded. Uploaded data is shared under CC BY-SA." />
+                       Text="SondeHub only accepts data from new software once it has checked samples. Until then StratoTrace sends nothing: with a callsign entered, it logs each frame it would upload. Send the logs below to support@sondehub.org (at least 30 minutes for each sonde type). Recordings replayed from file are never uploaded or logged. Uploaded data is shared under CC BY-SA." />
             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                 <Button Content="Open upload logs" Padding="8,2" Command="{Binding OpenSondeHubLogCommand}" />
                 <TextBlock Text="{Binding SondeHubStatus}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap" />

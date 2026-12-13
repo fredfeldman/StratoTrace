@@ -80,6 +80,47 @@ public static class ChaseVehicleParser
         }
     }
 
+    /// <summary>
+    /// Reads one message of SondeHub's live <c>batch-listener</c> feed: an array of listener
+    /// documents as uploaded, each with <c>ts</c>, the time SondeHub received it. The mobile ones
+    /// are returned; a report without <c>ts</c> is taken as received <paramref name="now"/>.
+    /// </summary>
+    public static IReadOnlyList<ChaseVehicle> ParseBatch(string json, DateTimeOffset now)
+    {
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+
+        using (document)
+        {
+            var reports = document.RootElement.ValueKind switch
+            {
+                JsonValueKind.Array => document.RootElement.EnumerateArray().ToList(),
+                JsonValueKind.Object => [document.RootElement],
+                _ => [],
+            };
+
+            var vehicles = new List<ChaseVehicle>();
+            foreach (var report in reports.Where(report => report.ValueKind == JsonValueKind.Object))
+            {
+                if (report.TryGetProperty("uploader_callsign", out var name) && name.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(name.GetString())
+                    && ToVehicle(name.GetString()!, report, ReadTime(report, "ts") ?? now) is { } vehicle)
+                {
+                    vehicles.Add(vehicle);
+                }
+            }
+
+            return vehicles;
+        }
+    }
+
     private static ChaseVehicle? ToVehicle(string key, JsonElement report, DateTimeOffset at)
     {
         if (!report.TryGetProperty("mobile", out var mobile) || mobile.ValueKind != JsonValueKind.True)

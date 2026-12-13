@@ -185,23 +185,6 @@ public sealed class ChaseVehicleTests
         Assert.Equal("Can't reach SondeHub", fetch.Error);
     }
 
-    [Fact]
-    public async Task Enabling_polls_straight_away_and_disabling_stops()
-    {
-        var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
-        await using var feed = Feed(handler);
-        var fetched = new TaskCompletionSource<ChaseVehicleFetch>(TaskCreationOptions.RunContinuationsAsynchronously);
-        feed.Fetched += (_, fetch) => fetched.TrySetResult(fetch);
-
-        feed.SetEnabled(true);
-        var first = await fetched.Task.WaitAsync(TimeSpan.FromSeconds(10));
-
-        Assert.True(first.Succeeded);
-        Assert.True(feed.IsEnabled);
-        feed.SetEnabled(false);
-        Assert.False(feed.IsEnabled);
-    }
-
     private static ChaseVehicleFeed Feed(StubHandler handler) =>
         new(new HttpClient(handler), NullLogger<ChaseVehicleFeed>.Instance, "StratoTrace/9.9.9");
 

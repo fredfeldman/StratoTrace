@@ -105,7 +105,7 @@ public class SondeHubTelemetryFormatterTests
     [Fact]
     public void DfmAndMeteomodem_UseTheFrameTimeAsFrameNumber()
     {
-        var frame = Frame(SondeType.Dfm17, "DFM-21012345", subtype: null);
+        var frame = Frame(SondeType.Dfm17, "DFM-21012345", subtype: "0xB:DFM17");
 
         var json = SondeHubTelemetryFormatter.Format(frame, Station, null, out _);
 
@@ -231,5 +231,29 @@ public class SondeHubTelemetryFormatterTests
 
         Assert.Equal("[33.12346,-96.98765,180.5]", frame!["uploader_position"]!.ToJsonString());
         Assert.Equal("[33.12346,-96.98765,180.5]", listener["uploader_position"]!.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("0xA:DFM09", "DFM09")]
+    [InlineData("0xC:DFM09P", "DFM09P")]
+    [InlineData("0x6:DFM06", "DFM06")]
+    [InlineData("0xD:DFM17P", null)]
+    [InlineData("0xA", null)]
+    [InlineData(null, null)]
+    public void DfmModel_IsSentOnlyWhenTheDecoderNamesOneSondeHubKnows(string? reported, string? expected)
+    {
+        var json = SondeHubTelemetryFormatter.Format(Frame(SondeType.Dfm09, "DFM-19012345", reported), Station, null, out _);
+
+        Assert.Equal(expected, (string?)json!["subtype"]);
+    }
+
+    [Fact]
+    public void PositionReference_IsPassedOnWhenTheDecoderGivesOne()
+    {
+        var with = SondeHubTelemetryFormatter.Format(Frame() with { PositionReference = "GPS" }, Station, null, out _);
+        var without = SondeHubTelemetryFormatter.Format(Frame(), Station, null, out _);
+
+        Assert.Equal("GPS", (string?)with!["ref_position"]);
+        Assert.Null(without!["ref_position"]);
     }
 }

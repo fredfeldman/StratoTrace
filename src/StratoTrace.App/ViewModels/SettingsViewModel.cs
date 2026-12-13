@@ -70,6 +70,15 @@ public sealed partial class SettingsViewModel : ObservableObject
         set => ReceiverAltitudeMeters = UnitSystem == UnitSystem.Metric ? value : value / Units.FeetPerMeter;
     }
 
+    /// <summary>
+    /// Off until SondeHub has validated StratoTrace's sample data: nothing is sent to SondeHub,
+    /// and the upload box is greyed out. Set to true once SondeHub allows StratoTrace.
+    /// </summary>
+    public static readonly bool SondeHubUploadsAvailable = false;
+
+    /// <summary>For binding: whether the SondeHub upload box can be ticked.</summary>
+    public bool CanUploadToSondeHub => SondeHubUploadsAvailable;
+
     [ObservableProperty]
     private bool _sondeHubEnabled;
 
@@ -130,7 +139,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         ReceiverLatitude = settings.ReceiverLatitude ?? ReceiverLatitude;
         ReceiverLongitude = settings.ReceiverLongitude ?? ReceiverLongitude;
         ReceiverAltitudeMeters = settings.ReceiverAltitudeMeters ?? ReceiverAltitudeMeters;
-        SondeHubEnabled = settings.SondeHubEnabled ?? SondeHubEnabled;
+        // While uploads are unavailable the box shows unticked; the saved choice is kept for later.
+        SondeHubEnabled = SondeHubUploadsAvailable && (settings.SondeHubEnabled ?? SondeHubEnabled);
         SondeHubCallsign = settings.SondeHubCallsign ?? SondeHubCallsign;
         SondeHubAntenna = settings.SondeHubAntenna ?? SondeHubAntenna;
         SondeHubContactEmail = settings.SondeHubContactEmail ?? SondeHubContactEmail;
@@ -156,7 +166,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         ReceiverLatitude = StationError is null ? ReceiverLatitude : settings.ReceiverLatitude,
         ReceiverLongitude = StationError is null ? ReceiverLongitude : settings.ReceiverLongitude,
         ReceiverAltitudeMeters = ReceiverAltitudeMeters,
-        SondeHubEnabled = SondeHubEnabled,
+        SondeHubEnabled = SondeHubUploadsAvailable ? SondeHubEnabled : settings.SondeHubEnabled,
         SondeHubCallsign = SondeHubCallsign,
         SondeHubAntenna = SondeHubAntenna,
         SondeHubContactEmail = SondeHubContactEmail,
@@ -216,12 +226,24 @@ public sealed partial class SettingsViewModel : ObservableObject
             TestMode = SondeHubTestMode,
         };
 
-        _sondeHub.Configure(SondeHubEnabled, SondeHubShareStation, station);
+        // While uploads are unavailable the uploader only logs, so run it whenever there is a
+        // callsign: the log is the sample data SondeHub needs to validate StratoTrace.
+        _sondeHub.Configure(SondeHubUploadsAvailable ? SondeHubEnabled : true, SondeHubShareStation, station);
         RefreshSondeHubStatus();
     }
 
     private void RefreshSondeHubStatus()
     {
+        if (!SondeHubUploadsAvailable)
+        {
+            SondeHubStatus = string.IsNullOrWhiteSpace(SondeHubCallsign)
+                ? "Nothing is sent to SondeHub. Enter a callsign to log sample data for validation."
+                : $"Nothing is sent to SondeHub  |  {_sondeHub.FramesLogged:N0} frame(s) logged for validation, {_sondeHub.FramesRejected:N0} held back"
+                  + (_sondeHub.LastHeldBackReason is { } why ? $"  |  last held back: {why}" : string.Empty);
+            SondeHubSummary = null;
+            return;
+        }
+
         if (!SondeHubEnabled)
         {
             SondeHubStatus = "Uploads are off.";

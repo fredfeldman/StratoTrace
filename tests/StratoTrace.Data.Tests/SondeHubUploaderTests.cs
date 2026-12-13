@@ -91,6 +91,27 @@ public sealed class SondeHubUploaderTests : IDisposable
     }
 
     [Fact]
+    public async Task SendingSwitchedOff_LogsFramesButSendsNothing()
+    {
+        var handler = new FakeHandler();
+        await using var uploader = new SondeHubUploader(
+            new HttpClient(handler), NullLogger<SondeHubUploader>.Instance, _logDirectory, startLoop: false, sendToSondeHub: false);
+        uploader.Configure(enabled: true, shareStation: true, LiveStation);
+
+        uploader.Enqueue(Frame(1), 404.8);
+        uploader.Enqueue(Frame(2), 404.8);
+        await uploader.FlushAsync();
+
+        // Neither the frames nor the station listing go to SondeHub, but the frames are logged.
+        Assert.Empty(handler.Requests);
+        Assert.False(uploader.SendsToSondeHub);
+        Assert.Equal(2, uploader.FramesLogged);
+        Assert.Equal(0, uploader.FramesUploaded);
+        var log = Assert.Single(Directory.GetFiles(_logDirectory, "sondehub-*.jsonl"));
+        Assert.Equal(2, File.ReadAllLines(log).Length);
+    }
+
+    [Fact]
     public async Task EveryBatch_IsAppendedToThePayloadLog()
     {
         var handler = new FakeHandler();

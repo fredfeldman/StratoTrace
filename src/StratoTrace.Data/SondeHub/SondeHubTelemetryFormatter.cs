@@ -88,6 +88,11 @@ public static class SondeHubTelemetryFormatter
             output["ref_datetime"] = reference;
         }
 
+        if (frame.PositionReference is { Length: > 0 } positionReference)
+        {
+            output["ref_position"] = positionReference;
+        }
+
         if (subtype is not null)
         {
             output["subtype"] = subtype;
@@ -246,13 +251,23 @@ public static class SondeHubTelemetryFormatter
         {
             SondeType.Rs41 or SondeType.Rs92 when reported?.StartsWith("RS", StringComparison.OrdinalIgnoreCase) == true
                 => reported.ToUpperInvariant(),
-            SondeType.Dfm09 => "DFM09",
-            SondeType.Dfm17 => "DFM17",
+            SondeType.Dfm09 or SondeType.Dfm17 => DfmModel(reported),
             SondeType.Lms6 when reported?.StartsWith("LMS", StringComparison.OrdinalIgnoreCase) == true => reported,
             _ => null,
         };
 
         return manufacturer.Length > 0 && IsKnownSerial(serial);
+    }
+
+    /// <summary>
+    /// The DFM model, when dfm09mod names one SondeHub knows ("0xA:DFM09" gives "DFM09"). The
+    /// model comes from a byte Graw say is not reliable, so nothing is sent rather than a guess:
+    /// without a name, or for models SondeHub does not list (DFM06P, DFM17P).
+    /// </summary>
+    private static string? DfmModel(string? reported)
+    {
+        var model = reported?[(reported.LastIndexOf(':') + 1)..].Replace("-", string.Empty, StringComparison.Ordinal).Trim().ToUpperInvariant();
+        return model is "DFM06" or "DFM09" or "DFM09P" or "DFM17" ? model : null;
     }
 
     /// <summary>

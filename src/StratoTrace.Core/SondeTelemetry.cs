@@ -37,6 +37,9 @@ public sealed record SondeTelemetry
     /// </summary>
     public DateTimeOffset? ReportedTimestamp { get; init; }
 
+    /// <summary>What the decoder said the altitude is measured from: "GPS" (the ellipsoid) or "MSL", or null.</summary>
+    public string? PositionReference { get; init; }
+
     /// <summary>What the decoder said the sonde's time is ("GPS" or "UTC"), or null if it did not say.</summary>
     public string? TimeReference { get; init; }
 

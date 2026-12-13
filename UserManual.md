@@ -234,7 +234,7 @@ The map shows OpenStreetMap, or aerial imagery if you choose it. Map and aerial 
 - **Show track:** draw the flight's path.
 - **Received frames:** mark each position where a frame was received. Gaps in the dots show where reception dropped out.
 - **Predict landing:** calculate and draw the predicted descent and landing spot.
-- **Chase vehicles:** show the cars chasing sondes, as reported to SondeHub by other users' chase apps. Each one is drawn as a purple car with its callsign. Only cars within 300 km (186 mi) of your station, a sonde heard in this session or the predicted landing spot are shown. StratoTrace asks SondeHub every 30 seconds and drops a car that hasn't reported for 10 minutes. It only reads positions; it never sends anything to SondeHub. A note beside the box says how many cars are shown, or why there are none, for example if SondeHub can't be reached. It's off by default.
+- **Chase vehicles:** show the cars chasing sondes, as reported to SondeHub by other users' chase apps. Each one is drawn as a purple car with its callsign. Only cars within 300 km (186 mi) of your station, a sonde heard in this session or the predicted landing spot are shown. StratoTrace fetches the last half hour of reports once, then follows SondeHub's live feed, so cars move as soon as they report. It drops a car that hasn't reported for 10 minutes. It only reads positions; it never sends anything to SondeHub. A note beside the box says how many cars are shown, or why there are none, for example if SondeHub can't be reached. It's off by default.
 - **Range ring:** draw a ring around your station at the farthest distance a sonde has been received, with a dot where that was. The note beside the box gives the distance, the sonde and the date. Every flight saved from a live radio counts, including flights you've cleared from the map; replays never count. The record is measured from your station's position in Settings, so it's worked out again if you change that. Positions more than 1,000 km away are ignored as corrupt. It's on by default.
 - **Base map:** choose **Map** for OpenStreetMap's roads and towns, or **Aerial** for satellite imagery. The imagery is EOxCloudless by EOX, a cloud-free picture made from Copernicus Sentinel-2 images. It shows fields, woods, rivers and towns, but not single trees or cars, and it isn't sharper past a certain zoom. It's free for non-commercial use, and the credit in the corner of the map must stay visible. Map is the default.
 
@@ -317,17 +317,17 @@ Azimuth, elevation and distance to each sonde are measured from this position. I
 
 [SondeHub](https://tracker.sondehub.org) collects sonde telemetry from receiving stations worldwide and shows it on a live map. Your data helps chasers and other listeners follow flights.
 
-- **Upload decoded sondes to SondeHub:** turn uploading on.
+- **Upload decoded sondes to SondeHub:** turn uploading on. **For now this is greyed out and nothing is sent to SondeHub**, until SondeHub has checked StratoTrace's sample data (see below).
 - **Callsign:** your station's name on SondeHub, usually your amateur radio callsign. It's required for uploading.
 - **Antenna:** a short description of your antenna, shown with your station.
 - **Contact e-mail (optional):** lets SondeHub contact you about your uploads.
 - **Show my station on the SondeHub map:** share your station's position from the Station settings above. It isn't sent while test mode is on.
 - **Test mode:** SondeHub checks the sonde data but doesn't store it, and your station isn't listed.
-- **Open upload logs:** open the folder where each batch sent is also saved.
+- **Open upload logs:** open the folder where each batch is saved: what was sent, or while uploads are disabled, what would have been sent.
 
 Uploads are sent in batches every 15 seconds (every 30 seconds for DFM sondes). Frames from replays and the simulator, encrypted sondes and frames without a GPS fix are never sent.
 
-**New software needs SondeHub's approval.** SondeHub only accepts data from software it has checked. Until it has approved StratoTrace, it refuses uploads. Keep **Test mode** on, collect at least 30 minutes of upload logs for each sonde type, and send them to support@sondehub.org. Turn test mode off once SondeHub has approved StratoTrace. The status line next to **Open upload logs** shows how uploading is going, including any refusals and why frames were held back (for example, a PC clock that is wrong or a sonde without a GPS fix). The status bar at the bottom of the window also shows a short SondeHub summary while uploading is on.
+**New software needs SondeHub's approval.** SondeHub only accepts data from software it has checked, so uploading is disabled in this version. While it is, StratoTrace still writes each frame it would upload to the upload logs whenever a callsign is entered, without sending anything. Collect at least 30 minutes of logs for each sonde type and send them to support@sondehub.org. Uploading will be turned on in a later version once SondeHub has approved StratoTrace. The status line next to **Open upload logs** shows how uploading is going, including any refusals and why frames were held back (for example, a PC clock that is wrong or a sonde without a GPS fix). The status bar at the bottom of the window also shows a short SondeHub summary while uploading is on.
 
 Data uploaded to SondeHub is shared under the CC BY-SA licence.
 

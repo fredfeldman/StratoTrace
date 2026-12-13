@@ -197,7 +197,8 @@ public partial class App : Application
             Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "StratoTrace",
-                "sondehub")));
+                "sondehub"),
+            sendToSondeHub: SettingsViewModel.SondeHubUploadsAvailable));
 
         services.AddSingleton(provider => new ChaseVehicleFeed(
             new HttpClient(new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All })

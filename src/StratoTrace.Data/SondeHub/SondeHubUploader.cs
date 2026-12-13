@@ -57,12 +57,14 @@ public sealed class SondeHubUploader : IAsyncDisposable
         ILogger<SondeHubUploader> logger,
         string? payloadLogDirectory = null,
         TimeProvider? time = null,
-        bool startLoop = true)
+        bool startLoop = true,
+        bool sendToSondeHub = true)
     {
         _http = http;
         _logger = logger;
         _payloadLogDirectory = payloadLogDirectory;
         _time = time ?? TimeProvider.System;
+        _send = sendToSondeHub;
         _loop = startLoop ? Task.Run(() => RunAsync(_stopping.Token)) : Task.CompletedTask;
     }
 
@@ -84,6 +86,17 @@ public sealed class SondeHubUploader : IAsyncDisposable
 
     private long _framesUploaded;
     private long _framesRejected;
+    private long _framesLogged;
+    private readonly bool _send;
+
+    /// <summary>
+    /// Frames written to the payload log but not sent, because sending is switched off until
+    /// SondeHub has validated StratoTrace. The log is the sample data SondeHub asks for.
+    /// </summary>
+    public long FramesLogged => Interlocked.Read(ref _framesLogged);
+
+    /// <summary>Whether anything is sent to SondeHub, or frames are only logged.</summary>
+    public bool SendsToSondeHub => _send;
 
     public long FramesUploaded => Interlocked.Read(ref _framesUploaded);
 
@@ -226,7 +239,7 @@ public sealed class SondeHubUploader : IAsyncDisposable
 
         // Test mode promises nothing is published. Listener uploads have no test flag, so the
         // station is only listed once test mode is off.
-        if (due && station is not null && !station.TestMode)
+        if (due && station is not null && !station.TestMode && _send)
         {
             await UploadListenerAsync(station, cancellationToken).ConfigureAwait(false);
         }
@@ -236,6 +249,13 @@ public sealed class SondeHubUploader : IAsyncDisposable
     {
         var json = batch.ToJsonString();
         await AppendPayloadLogAsync(batch, cancellationToken).ConfigureAwait(false);
+
+        if (!_send)
+        {
+            Interlocked.Add(ref _framesLogged, batch.Count);
+            Report(true, $"Logged {batch.Count} frame(s) for validation; nothing sent");
+            return;
+        }
 
         var compressed = Gzip(json);
         var count = batch.Count;
