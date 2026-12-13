@@ -243,4 +243,134 @@ public class CarrierDetectorTests
             candidates.Select(c => c.SnrDb).OrderByDescending(snr => snr),
             candidates.Select(c => c.SnrDb));
     }
+
+    private const int RealSize = 4096;
+    private const double RealRate = 96_000;
+    private const double RealCentre = 403_000_000;
+
+    /// <summary>
+    /// A sonde as a real recording shows it at 23 Hz resolution: two broad GFSK humps around the
+    /// tones, narrow lines standing well above them, and spectral nulls, over a -90 dB floor.
+    /// </summary>
+    private static double[] SondePower(double carrierOffsetHz, double toneSpacingHz, double peakDb)
+    {
+        var power = new double[RealSize];
+        var binWidth = RealRate / RealSize;
+        var hump = Math.Pow(10, (peakDb - 15) / 10);
+        var line = Math.Pow(10, peakDb / 10);
+        for (var i = 0; i < RealSize; i++)
+        {
+            var f = ((i - (RealSize / 2)) * binWidth) - carrierOffsetHz;
+            foreach (var tone in new[] { -toneSpacingHz / 2, toneSpacingHz / 2 })
+            {
+                var x = (f - tone) / 1_800;
+                power[i] += hump * Math.Exp(-x * x / 2);
+            }
+
+            // Nulls just inside each tone, as Manchester coding leaves them.
+            if (Math.Abs(Math.Abs(f) - ((toneSpacingHz / 2) - 700)) < 150)
+            {
+                power[i] *= 0.01;
+            }
+        }
+
+        // Lines at the tones and, stronger than the tones, a pair of lines further out: a detector
+        // pairing the strongest peaks reports one of these.
+        void Line(double offsetHz, double db)
+        {
+            var bin = (int)Math.Round(((offsetHz + carrierOffsetHz) / binWidth) + (RealSize / 2));
+            power[bin] += line * Math.Pow(10, db / 10);
+        }
+
+        Line(-toneSpacingHz / 2, -3);
+        Line(toneSpacingHz / 2, -4);
+        Line(-toneSpacingHz / 2 - 2_400, 0);
+        Line(toneSpacingHz / 2 + 2_400, -1);
+        return power;
+    }
+
+    private static float[] ToDb(params double[][] powers)
+    {
+        var floor = Math.Pow(10, -9.0);
+        var spectrum = new float[RealSize];
+        for (var i = 0; i < RealSize; i++)
+        {
+            spectrum[i] = (float)(10 * Math.Log10(floor + powers.Sum(power => power[i])));
+        }
+
+        return spectrum;
+    }
+
+    [Theory]
+    [InlineData(0, 4_800)]
+    [InlineData(1_500, 9_600)]
+    [InlineData(-12_000, 4_800)]
+    public void ARealSondeIsReportedAtTheCentreOfItsBandNotAtItsStrongestLines(double offsetHz, double spacingHz)
+    {
+        var spectrum = ToDb(SondePower(offsetHz, spacingHz, -40));
+
+        var candidates = new CarrierDetector().Detect(spectrum, RealCentre, RealRate);
+
+        var sonde = Assert.Single(candidates);
+        Assert.InRange(sonde.FrequencyHz - RealCentre, offsetHz - 150, offsetHz + 150);
+        Assert.True(sonde.IsFskPair);
+        Assert.InRange(sonde.ToneSpacingHz!.Value, spacingHz - 1_000, spacingHz + 5_000);
+    }
+
+    [Fact]
+    public void AWeakSidebandOfAStrongSondeIsNotReportedAsAnotherSonde()
+    {
+        // A faint copy 16 kHz up, 26 dB down, as an M10 shows.
+        var spectrum = ToDb(SondePower(0, 9_600, -40), SondePower(16_000, 4_800, -66));
+
+        var candidates = new CarrierDetector().Detect(spectrum, RealCentre, RealRate);
+
+        var sonde = Assert.Single(candidates);
+        Assert.InRange(sonde.FrequencyHz - RealCentre, -150, 150);
+    }
+
+    [Fact]
+    public void TwoRealSondesOfSimilarStrengthAreBothFound()
+    {
+        var spectrum = ToDb(SondePower(-20_000, 4_800, -40), SondePower(20_000, 9_600, -46));
+
+        var candidates = new CarrierDetector().Detect(spectrum, RealCentre, RealRate);
+
+        Assert.Equal(2, candidates.Count);
+        Assert.Contains(candidates, c => Math.Abs(c.FrequencyHz - (RealCentre - 20_000)) < 150);
+        Assert.Contains(candidates, c => Math.Abs(c.FrequencyHz - (RealCentre + 20_000)) < 150);
+    }
+
+    [Fact]
+    public void RippleOnASondesSkirtIsPartOfThatSonde()
+    {
+        var power = SondePower(0, 4_800, -40);
+        var binWidth = RealRate / RealSize;
+
+        // Small bumps on the lower skirt, each a local maximum well above the noise floor.
+        for (var k = 0; k < 6; k++)
+        {
+            var bin = (RealSize / 2) - (int)((5_500 + (k * 250)) / binWidth);
+            power[bin] *= 3;
+        }
+
+        var candidates = new CarrierDetector().Detect(ToDb(power), RealCentre, RealRate);
+
+        Assert.Single(candidates);
+    }
+
+    [Fact]
+    public void TheAveragerAveragesPowerNotDecibels()
+    {
+        var averager = new SpectrumAverager(2);
+        averager.Add([-10f, -30f]);
+        averager.Add([-30f, -30f]);
+
+        var average = averager.Average();
+
+        // Mean of 0.1 and 0.001 is 0.0505, -12.97 dB; a dB mean would say -20.
+        Assert.Equal(-12.97, average[0], 2);
+        Assert.Equal(-30, average[1], 2);
+        Assert.Equal(2, averager.Count);
+    }
 }

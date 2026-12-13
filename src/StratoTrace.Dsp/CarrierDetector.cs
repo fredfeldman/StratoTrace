@@ -45,7 +45,10 @@ public sealed record CarrierDetectorOptions
     /// <summary>Peaks closer together than this are treated as one signal.</summary>
     public double MinimumSeparationHz { get; init; } = 2_000;
 
-    /// <summary>Expected FSK tone separation. RS41, DFM and M10 all sit near 4.8 kHz.</summary>
+    /// <summary>
+    /// Expected separation of two FSK tones that show as separate signals. RS41, DFM and most
+    /// others sit near 4.8 kHz. Tones joined into one occupied band need no pairing.
+    /// </summary>
     public double FskSpacingHz { get; init; } = 4_800;
 
     /// <summary>Allowed deviation from <see cref="FskSpacingHz"/> when pairing tones.</summary>
@@ -55,13 +58,61 @@ public sealed record CarrierDetectorOptions
     public double EdgeExclusionFraction { get; init; } = 0.05;
 
     public int MaxCandidates { get; init; } = 16;
+
+    /// <summary>
+    /// Resolution the spectrum is smoothed to when finding where a signal starts and ends. A fine
+    /// spectrum of a GFSK or Manchester sonde is full of narrow lines and notches; at about 1 kHz
+    /// it is one smooth hump.
+    /// </summary>
+    public double SmoothingHz { get; init; } = 1_000;
+
+    /// <summary>
+    /// How far below its peak a signal's occupied band reaches. Deep enough to take in the whole
+    /// of an M10 or M20, whose strongest lines stand 20 dB or more above the rest of the signal.
+    /// </summary>
+    public double OccupiedBandDepthDb { get; init; } = 25;
+
+    /// <summary>Dips in the occupied band narrower than this do not end it.</summary>
+    public double BandGapHz { get; init; } = 500;
+
+    /// <summary>
+    /// A weaker peak whose band runs into a stronger signal's is a signal of its own only if it
+    /// rises this far above the lowest point between them; otherwise it is the stronger one's skirt.
+    /// </summary>
+    public double MinimumProminenceDb { get; init; } = 6;
+
+    /// <summary>Range of tone spacings recognised inside one occupied band (M10 and M20 are near 9.6 kHz).</summary>
+    public double MinimumToneSpacingHz { get; init; } = 2_000;
+
+    /// <inheritdoc cref="MinimumToneSpacingHz"/>
+    public double MaximumToneSpacingHz { get; init; } = 15_000;
+
+    /// <summary>The two tones of one transmitter are within this many dB of the band's peak.</summary>
+    public double ToneBalanceDb { get; init; } = 10;
+
+    /// <summary>
+    /// A signal this many dB weaker than another within <see cref="SidebandRangeHz"/> is taken to be
+    /// a sideband of it and dropped. A strong M10 or M20 shows lobes about 16 kHz either side that
+    /// look just like a weak sonde.
+    /// </summary>
+    public double SidebandRejectionDb { get; init; } = 20;
+
+    /// <inheritdoc cref="SidebandRejectionDb"/>
+    public double SidebandRangeHz { get; init; } = 25_000;
 }
 
 /// <summary>
-/// Finds candidate sonde carriers in an averaged power spectrum.
-/// A radiosonde transmits 2-FSK, so it appears as two peaks straddling the true carrier; pairing
-/// them and reporting the midpoint gives the frequency a decoder actually needs.
+/// Finds candidate sonde carriers in an averaged power spectrum (average the frames as power, not
+/// dB: see <see cref="SpectrumAverager"/>).
 /// </summary>
+/// <remarks>
+/// A sonde's spectrum is not two clean tones. GFSK, Manchester coding and the data pattern give it
+/// lines and lobes that are often stronger than the tones themselves, so pairing the strongest
+/// peaks reports a carrier several kHz off. Instead each strong peak is grown into the band its
+/// signal occupies, and the band's power centroid is reported: for 2-FSK sending balanced data,
+/// that is the carrier. Where the two tones stand apart as separate signals with only noise
+/// between them, they are paired and their midpoint is reported, as before.
+/// </remarks>
 public sealed class CarrierDetector(CarrierDetectorOptions? options = null)
 {
     private readonly CarrierDetectorOptions _options = options ?? new CarrierDetectorOptions();
@@ -108,27 +159,33 @@ public sealed class CarrierDetector(CarrierDetectorOptions? options = null)
         var binWidth = sampleRate / size;
         var minSeparationBins = Math.Max(1, (int)(_options.MinimumSeparationHz / binWidth));
 
-        var edge = (int)(size * _options.EdgeExclusionFraction);
+        var edge = Math.Max((int)(size * _options.EdgeExclusionFraction), 1);
         var dcExclusionBins = dcExclusionHz > 0 ? (int)Math.Ceiling(dcExclusionHz / binWidth) : -1;
-        var peaks = FindPeaks(spectrumDb, noiseFloor, edge, minSeparationBins, dcExclusionBins);
+        var usable = new bool[size];
+        for (var i = edge; i < size - edge; i++)
+        {
+            usable[i] = Math.Abs(i - (size / 2)) > dcExclusionBins;
+        }
 
+        var spectrum = spectrumDb.ToArray();
+        var peaks = FindPeaks(spectrum, usable, noiseFloor, minSeparationBins);
         if (peaks.Count == 0)
         {
             return [];
         }
 
-        return PairTones(peaks, size, centerFrequency, sampleRate, binWidth);
+        var signals = MeasureSignals(spectrum, usable, noiseFloor, binWidth, peaks);
+        return Describe(signals, size, centerFrequency, sampleRate, binWidth);
     }
 
     private List<(int Bin, double SnrDb)> FindPeaks(
-        ReadOnlySpan<float> spectrumDb, double noiseFloor, int edge, int minSeparationBins, int dcExclusionBins)
+        float[] spectrumDb, bool[] usable, double noiseFloor, int minSeparationBins)
     {
         var peaks = new List<(int Bin, double SnrDb)>();
-        var centreBin = spectrumDb.Length / 2;
 
-        for (var i = Math.Max(edge, 1); i < spectrumDb.Length - Math.Max(edge, 1); i++)
+        for (var i = 1; i < spectrumDb.Length - 1; i++)
         {
-            if (Math.Abs(i - centreBin) <= dcExclusionBins)
+            if (!usable[i])
             {
                 continue;
             }
@@ -165,36 +222,216 @@ public sealed class CarrierDetector(CarrierDetectorOptions? options = null)
         return accepted;
     }
 
-    private List<CarrierCandidate> PairTones(
-        List<(int Bin, double SnrDb)> peaks,
+    /// <summary>One signal's occupied band, measured from the raw spectrum.</summary>
+    /// <param name="Bin">Power centroid of the band, in fractional bins.</param>
+    /// <param name="ToneSpacingHz">Spacing of two balanced tones seen inside the band, if any.</param>
+    private sealed record Signal(double Bin, double SnrDb, double? ToneSpacingHz);
+
+    /// <summary>
+    /// Grows each peak, strongest first, into the band its signal occupies and measures the band.
+    /// A peak inside a stronger signal's band, or on its skirt, is part of that signal.
+    /// </summary>
+    private List<Signal> MeasureSignals(
+        float[] spectrumDb,
+        bool[] usable,
+        double noiseFloor,
+        double binWidth,
+        List<(int Bin, double SnrDb)> peaks)
+    {
+        var size = spectrumDb.Length;
+
+        // Linear power, with excluded bins (edges, DC spike) held at the floor so they add nothing.
+        var floorPower = Math.Pow(10, noiseFloor / 10);
+        var power = new double[size];
+        var prefix = new double[size + 1];
+        for (var i = 0; i < size; i++)
+        {
+            power[i] = usable[i] ? Math.Pow(10, spectrumDb[i] / 10) : floorPower;
+            prefix[i + 1] = prefix[i] + power[i];
+        }
+
+        var half = Math.Max(0, (int)Math.Round(_options.SmoothingHz / binWidth / 2));
+        var smoothedDb = new double[size];
+        for (var i = 0; i < size; i++)
+        {
+            var from = Math.Max(0, i - half);
+            var to = Math.Min(size, i + half + 1);
+            smoothedDb[i] = 10 * Math.Log10(Math.Max((prefix[to] - prefix[from]) / (to - from), 1e-30));
+        }
+
+        var gapBins = (int)(_options.BandGapHz / binWidth);
+        var owner = new int[size];
+        Array.Fill(owner, -1);
+        var signals = new List<Signal>();
+
+        foreach (var peak in peaks)
+        {
+            if (owner[peak.Bin] >= 0)
+            {
+                continue;
+            }
+
+            var smoothedPeak = double.NegativeInfinity;
+            for (var i = Math.Max(0, peak.Bin - half); i <= Math.Min(size - 1, peak.Bin + half); i++)
+            {
+                smoothedPeak = Math.Max(smoothedPeak, smoothedDb[i]);
+            }
+
+            var threshold = Math.Max(
+                noiseFloor + (_options.MinimumSnrDb / 2),
+                smoothedPeak - _options.OccupiedBandDepthDb);
+
+            bool InBand(int bin) =>
+                usable[bin] && owner[bin] < 0 &&
+                (smoothedDb[bin] >= threshold || spectrumDb[bin] >= threshold);
+
+            var (low, lowNeighbour, lowSaddle) = Grow(peak.Bin, -1);
+            var (high, highNeighbour, highSaddle) = Grow(peak.Bin, +1);
+
+            // Running into a stronger signal without first rising clear of the dip between them:
+            // this peak is that signal's skirt or a lobe of it.
+            var neighbour = -1;
+            if (lowNeighbour >= 0 && smoothedPeak - lowSaddle < _options.MinimumProminenceDb)
+            {
+                neighbour = lowNeighbour;
+            }
+            else if (highNeighbour >= 0 && smoothedPeak - highSaddle < _options.MinimumProminenceDb)
+            {
+                neighbour = highNeighbour;
+            }
+
+            if (neighbour >= 0)
+            {
+                for (var i = low; i <= high; i++)
+                {
+                    owner[i] = neighbour;
+                }
+
+                continue;
+            }
+
+            for (var i = low; i <= high; i++)
+            {
+                owner[i] = signals.Count;
+            }
+
+            signals.Add(Measure(low, high, peak.SnrDb));
+
+            (int Edge, int Neighbour, double Saddle) Grow(int from, int step)
+            {
+                var last = from;
+                var saddle = smoothedDb[from];
+                for (var bin = from + step; bin >= 0 && bin < size && Math.Abs(bin - last) <= gapBins + 1; bin += step)
+                {
+                    if (owner[bin] >= 0)
+                    {
+                        return (last, owner[bin], saddle);
+                    }
+
+                    saddle = Math.Min(saddle, smoothedDb[bin]);
+                    if (InBand(bin))
+                    {
+                        last = bin;
+                    }
+                }
+
+                return (last, -1, saddle);
+            }
+        }
+
+        return signals;
+
+        Signal Measure(int low, int high, double snrDb)
+        {
+            double weight = 0, moment = 0;
+            for (var i = low; i <= high; i++)
+            {
+                if (usable[i])
+                {
+                    weight += power[i];
+                    moment += power[i] * i;
+                }
+            }
+
+            var centroid = weight > 0 ? moment / weight : (low + high) / 2.0;
+
+            // Look for the two tones either side of the centroid. Both must be near the band's
+            // peak, so a lone carrier with a sloping skirt is not mistaken for FSK.
+            var guard = Math.Max(1.0, _options.MinimumToneSpacingHz / 2 / binWidth);
+            int? lowTone = null, highTone = null;
+            for (var i = low; i <= high; i++)
+            {
+                if (!usable[i])
+                {
+                    continue;
+                }
+
+                if (i <= centroid - guard && (lowTone is null || spectrumDb[i] > spectrumDb[lowTone.Value]))
+                {
+                    lowTone = i;
+                }
+                else if (i >= centroid + guard && (highTone is null || spectrumDb[i] > spectrumDb[highTone.Value]))
+                {
+                    highTone = i;
+                }
+            }
+
+            double? spacing = null;
+            if (lowTone is { } lowBin && highTone is { } highBin)
+            {
+                var peakDb = snrDb + noiseFloor;
+                var hz = (highBin - lowBin) * binWidth;
+                if (Math.Min(spectrumDb[lowBin], spectrumDb[highBin]) >= peakDb - _options.ToneBalanceDb &&
+                    hz >= _options.MinimumToneSpacingHz && hz <= _options.MaximumToneSpacingHz)
+                {
+                    spacing = hz;
+                }
+            }
+
+            return new Signal(centroid, snrDb, spacing);
+        }
+    }
+
+    private List<CarrierCandidate> Describe(
+        List<Signal> signals,
         int size,
         double centerFrequency,
         double sampleRate,
         double binWidth)
     {
         var results = new List<CarrierCandidate>();
-        var used = new HashSet<int>();
 
-        // Prefer FSK pairs: two tones at the expected spacing are far more likely to be a sonde
-        // than any single peak, and their midpoint is the carrier a decoder must be given.
-        // Pairs are chosen jointly rather than greedily, so a strong tone cannot steal a partner
-        // from a neighbouring sonde and leave both of them misreported.
-        foreach (var (i, j) in SelectPairs(peaks, binWidth))
+        // A band holding both tones is a sonde on its own.
+        foreach (var signal in signals.Where(signal => signal.ToneSpacingHz is not null))
         {
-            var spacing = Math.Abs(peaks[i].Bin - peaks[j].Bin) * binWidth;
-            var midBin = (peaks[i].Bin + peaks[j].Bin) / 2.0;
             results.Add(new CarrierCandidate
             {
-                FrequencyHz = BinToFrequency(midBin, size, centerFrequency, sampleRate),
-                SnrDb = Math.Max(peaks[i].SnrDb, peaks[j].SnrDb),
-                ToneSpacingHz = spacing,
+                FrequencyHz = BinToFrequency(signal.Bin, size, centerFrequency, sampleRate),
+                SnrDb = signal.SnrDb,
+                ToneSpacingHz = signal.ToneSpacingHz,
+            });
+        }
+
+        // Tones that stand apart, with noise between them, are paired. Two tones at the expected
+        // spacing are far more likely to be a sonde than any single peak, and their midpoint is
+        // the carrier a decoder must be given. Pairs are chosen jointly rather than greedily, so a
+        // strong tone cannot steal a partner from a neighbouring sonde and leave both misreported.
+        var tones = signals.Where(signal => signal.ToneSpacingHz is null).ToList();
+        var used = new HashSet<int>();
+        foreach (var (i, j) in SelectPairs(tones, binWidth))
+        {
+            results.Add(new CarrierCandidate
+            {
+                FrequencyHz = BinToFrequency((tones[i].Bin + tones[j].Bin) / 2, size, centerFrequency, sampleRate),
+                SnrDb = Math.Max(tones[i].SnrDb, tones[j].SnrDb),
+                ToneSpacingHz = Math.Abs(tones[i].Bin - tones[j].Bin) * binWidth,
             });
 
             used.Add(i);
             used.Add(j);
         }
 
-        for (var i = 0; i < peaks.Count; i++)
+        for (var i = 0; i < tones.Count; i++)
         {
             if (used.Contains(i))
             {
@@ -203,12 +440,18 @@ public sealed class CarrierDetector(CarrierDetectorOptions? options = null)
 
             results.Add(new CarrierCandidate
             {
-                FrequencyHz = BinToFrequency(peaks[i].Bin, size, centerFrequency, sampleRate),
-                SnrDb = peaks[i].SnrDb,
+                FrequencyHz = BinToFrequency(tones[i].Bin, size, centerFrequency, sampleRate),
+                SnrDb = tones[i].SnrDb,
             });
         }
 
-        return [.. results
+        var strongestFirst = results.OrderByDescending(candidate => candidate.SnrDb).ToList();
+        var kept = strongestFirst
+            .Where(candidate => !strongestFirst.Any(stronger =>
+                stronger.SnrDb - candidate.SnrDb > _options.SidebandRejectionDb &&
+                Math.Abs(stronger.FrequencyHz - candidate.FrequencyHz) <= _options.SidebandRangeHz));
+
+        return [.. kept
             .OrderByDescending(candidate => candidate.IsFskPair)
             .ThenByDescending(candidate => candidate.SnrDb)
             .Take(_options.MaxCandidates)];
@@ -226,7 +469,7 @@ public sealed class CarrierDetector(CarrierDetectorOptions? options = null)
     /// spacing, the matching with the most pairs wins, and among those the one whose spacings are
     /// closest to the expected value and whose tone levels are best balanced.
     /// </summary>
-    private List<(int I, int J)> SelectPairs(List<(int Bin, double SnrDb)> peaks, double binWidth)
+    private List<(int I, int J)> SelectPairs(List<Signal> peaks, double binWidth)
     {
         var count = peaks.Count;
         var edges = new List<(int I, int J, double Cost)>();

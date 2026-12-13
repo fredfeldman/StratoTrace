@@ -26,7 +26,7 @@ public sealed record BandScanOptions
     /// </summary>
     public double SegmentOverlap { get; init; } = 0.75;
 
-    /// <summary>Spectra to average per segment; more is slower but sees weaker signals.</summary>
+    /// <summary>IQ blocks to average per segment (every FFT in each); more is slower but sees weaker signals.</summary>
     public int FramesPerSegment { get; init; } = 25;
 
     /// <summary>Time allowed for the tuner to settle after retuning.</summary>
@@ -144,19 +144,19 @@ public sealed class BandScanService(ILogger<BandScanService> logger)
         BandScanOptions options,
         CancellationToken cancellationToken)
     {
-        var accumulator = new double[FftSize];
+        var averager = new SpectrumAverager(FftSize);
         var spectrum = new float[FftSize];
-        var frames = 0;
+        var blocks = 0;
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(options.SegmentTimeout);
 
         try
         {
-            while (frames < options.FramesPerSegment &&
+            while (blocks < options.FramesPerSegment &&
                    await feed.WaitToReadAsync(timeout.Token).ConfigureAwait(false))
             {
-                while (frames < options.FramesPerSegment && feed.TryRead(out var block))
+                while (blocks < options.FramesPerSegment && feed.TryRead(out var block))
                 {
                     using (block)
                     {
@@ -165,13 +165,16 @@ public sealed class BandScanService(ILogger<BandScanService> logger)
                             continue;
                         }
 
-                        analyzer.Process(block.Span[..FftSize], spectrum);
-                        for (var i = 0; i < FftSize; i++)
+                        // Every FFT in the block, not just the first: a sonde's spectrum over one
+                        // FFT depends on the few symbols it holds, and a short average puts the
+                        // carrier hundreds of Hz out.
+                        for (var offset = 0; offset + FftSize <= block.Length; offset += FftSize)
                         {
-                            accumulator[i] += spectrum[i];
+                            analyzer.Process(block.Span.Slice(offset, FftSize), spectrum);
+                            averager.Add(spectrum);
                         }
 
-                        frames++;
+                        blocks++;
                     }
                 }
             }
@@ -181,17 +184,6 @@ public sealed class BandScanService(ILogger<BandScanService> logger)
             // Segment timed out; use whatever was gathered.
         }
 
-        if (frames == 0)
-        {
-            return null;
-        }
-
-        var averaged = new float[FftSize];
-        for (var i = 0; i < FftSize; i++)
-        {
-            averaged[i] = (float)(accumulator[i] / frames);
-        }
-
-        return averaged;
+        return averager.Count == 0 ? null : averager.Average();
     }
 }
