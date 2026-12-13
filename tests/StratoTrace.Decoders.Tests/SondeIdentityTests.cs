@@ -65,4 +65,37 @@ public class SondeIdentityTests
 
         Assert.Equal(DateTimeOffset.Parse(expected, System.Globalization.CultureInfo.InvariantCulture), parsed);
     }
+
+    [Fact]
+    public void Imet4Serial_MatchesRadiosondeAutoRx()
+    {
+        // auto_rx's imet_unique_id hashes "2026-12-06T11:59:50Z" + "403.000 MHz" + "SONDE":
+        // switched on 10 frames before 12:00:00, on 403.04 MHz rounded to the 100 kHz iMet step.
+        var serial = SondeJsonParser.Imet4Serial(new DateTimeOffset(2026, 12, 6, 12, 0, 0, TimeSpan.Zero), 10, 403_040);
+
+        Assert.Equal("IMET-ED707EBB", serial);
+    }
+
+    [Fact]
+    public void GpsTime_IsKeptAsSentAlongsideTheUtcTime()
+    {
+        const string line = """{ "type": "RS41", "frame": 5, "id": "S1720982", "datetime": "2026-12-06T12:00:18.250Z", "ref_datetime": "GPS", "lat": 32.9, "lon": -97.0, "alt": 1000 }""";
+
+        Assert.True(SondeJsonParser.TryParse(line, out var telemetry));
+
+        Assert.Equal(new DateTimeOffset(2026, 12, 6, 12, 0, 0, 250, TimeSpan.Zero), telemetry!.Timestamp);
+        Assert.Equal(new DateTimeOffset(2026, 12, 6, 12, 0, 18, 250, TimeSpan.Zero), telemetry.ReportedTimestamp);
+        Assert.Equal("GPS", telemetry.TimeReference);
+        Assert.False(telemetry.TimeFromReceiverClock);
+    }
+
+    [Theory]
+    [InlineData("""{ "type": "RS41", "frame": 5, "id": "S1720982", "lat": 32.9, "lon": -97.0, "alt": 1000 }""")]
+    [InlineData("""{ "type": "RS41", "frame": 5, "id": "S1720982", "datetime": "garbage", "lat": 32.9, "lon": -97.0, "alt": 1000 }""")]
+    public void NoReadableTime_IsMarkedAsTheReceiverClock(string line)
+    {
+        Assert.True(SondeJsonParser.TryParse(line, out var telemetry));
+
+        Assert.True(telemetry!.TimeFromReceiverClock);
+    }
 }

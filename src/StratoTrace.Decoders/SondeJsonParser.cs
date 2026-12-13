@@ -58,11 +58,16 @@ public static class SondeJsonParser
             var txFrequencyKhz = GetInt32(root, "tx_frequency");
             var type = ParseType(typeElement.GetString(), GetString(root, "subtype"));
             var frame = GetInt32(root, "frame") ?? 0;
-            var timestamp = ParseTimestamp(GetString(root, "datetime"), GetString(root, "ref_datetime"), DateTimeOffset.UtcNow);
+            var now = DateTimeOffset.UtcNow;
+            var datetime = GetString(root, "datetime");
+            var reference = GetString(root, "ref_datetime")?.Trim();
+            var reported = ParseReportedTime(datetime, now);
+            var timestamp = ParseTimestamp(datetime, reference, now);
 
             if (type == SondeType.Imet4)
             {
-                serial = Imet4Serial(timestamp, frame, GetInt32(root, "freq"));
+                // Hashed from the time as sent, like radiosonde_auto_rx, so both name it the same.
+                serial = Imet4Serial(reported ?? timestamp, frame, GetInt32(root, "freq"));
             }
 
             telemetry = new SondeTelemetry
@@ -71,6 +76,9 @@ public static class SondeJsonParser
                 SerialNumber = serial,
                 FrameNumber = frame,
                 Timestamp = timestamp,
+                ReportedTimestamp = reported is { } sent && sent != timestamp ? sent : null,
+                TimeReference = string.IsNullOrEmpty(reference) ? null : reference,
+                TimeFromReceiverClock = reported is null,
                 Latitude = latitude,
                 Longitude = longitude,
                 AltitudeMeters = altitude,
@@ -151,43 +159,66 @@ public static class SondeJsonParser
         || serial.Contains("000-0-00000", StringComparison.Ordinal);
 
     /// <summary>
-    /// imet4iq reports every iMet-4 as "iMet": the sonde sends no serial. Like radiosonde_auto_rx,
-    /// a sonde is told apart by when it was switched on (frame time less one second per frame) and
-    /// the channel it is on, hashed into "IMET-" and 8 hex digits. The channel is rounded to 10 kHz
-    /// so a decoder restart on a slightly different estimate keeps the same serial.
+    /// imet4iq reports every iMet-4 as "iMet": the sonde sends no serial. A sonde is told apart by
+    /// when it was switched on (frame time less one second per frame) and its channel, hashed into
+    /// "IMET-" and 8 hex digits. This is radiosonde_auto_rx's imet_unique_id exactly (channel
+    /// rounded to 100 kHz, the iMet step, written "403.000 MHz", then its default station code
+    /// "SONDE"), so StratoTrace and auto_rx stations give one sonde the same serial on SondeHub.
     /// </summary>
     internal static string Imet4Serial(DateTimeOffset timestamp, int frame, int? channelKhz)
     {
         var poweredOn = timestamp.UtcDateTime.AddSeconds(-frame);
-        var channelMhz = channelKhz is > 0 ? Math.Round(channelKhz.Value / 10.0) / 100.0 : 0;
+        var channelMhz = channelKhz is > 0 ? Math.Round(channelKhz.Value / 100.0, MidpointRounding.ToEven) / 10.0 : 0;
         var key = poweredOn.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)
-            + channelMhz.ToString("F2", CultureInfo.InvariantCulture);
+            + channelMhz.ToString("F3", CultureInfo.InvariantCulture) + " MHz"
+            + "SONDE";
         var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(key));
         return "IMET-" + Convert.ToHexString(hash)[^8..];
     }
 
-    internal static DateTimeOffset ParseTimestamp(string? value, string? reference, DateTimeOffset now)
+    /// <summary>
+    /// The sonde's time exactly as the decoder wrote it, with no leap-second correction, or null
+    /// when there is no readable time.
+    /// </summary>
+    internal static DateTimeOffset? ParseReportedTime(string? value, DateTimeOffset now)
     {
         // imet4iq sends only the time of day ("12:34:56Z"). Take the date that puts it nearest now,
         // so a frame just before UTC midnight is not dated almost a day ahead.
-        if (value is { Length: 9 } && value[^1] is 'Z' or 'z' &&
-            TimeSpan.TryParseExact(value[..8], @"hh\:mm\:ss", CultureInfo.InvariantCulture, out var timeOfDay))
+        if (IsTimeOfDayOnly(value, out var timeOfDay))
         {
             var today = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).Add(timeOfDay);
-            var nearest = (today - now).TotalHours switch
+            return (today - now).TotalHours switch
             {
                 > 12 => today.AddDays(-1),
                 < -12 => today.AddDays(1),
                 _ => today,
             };
-
-            return nearest;
         }
 
-        if (!DateTimeOffset.TryParse(
-                value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var parsed))
+        return DateTimeOffset.TryParse(
+            value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var parsed)
+            ? parsed
+            : null;
+    }
+
+    private static bool IsTimeOfDayOnly(string? value, out TimeSpan timeOfDay)
+    {
+        timeOfDay = default;
+        return value is { Length: 9 } && value[^1] is 'Z' or 'z' &&
+               TimeSpan.TryParseExact(value[..8], @"hh\:mm\:ss", CultureInfo.InvariantCulture, out timeOfDay);
+    }
+
+    /// <summary>The sonde's time in UTC, or <paramref name="now"/> when it sent none.</summary>
+    internal static DateTimeOffset ParseTimestamp(string? value, string? reference, DateTimeOffset now)
+    {
+        if (ParseReportedTime(value, now) is not { } parsed)
         {
             return now;
+        }
+
+        if (IsTimeOfDayOnly(value, out _))
+        {
+            return parsed;
         }
 
         // The decoders label the "Z" datetime with ref_datetime. "GPS" (rs41mod from the regular

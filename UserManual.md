@@ -384,7 +384,7 @@ StratoTrace runs the decoders with error correction on. RS41 sondes, the most co
 | InterMet iMet-54 | Yes | |
 | Meisei iMS-100, RS-11G | Yes | Used mainly in Japan. |
 | Lockheed Martin LMS6 (403 MHz) | Yes | Used mainly in the United States. |
-| InterMet iMet-4 | Yes | The sonde sends no serial, so StratoTrace names it IMET- and 8 characters, worked out from when it was switched on and its frequency. |
+| InterMet iMet-4 | Yes | The sonde sends no serial, so StratoTrace names it IMET- and 8 characters, worked out from when it was switched on and its frequency, the same way radiosonde_auto_rx does, so both name a sonde alike on SondeHub. |
 | Meteo-Radiy MRZ | Yes | Used mainly in Russia and nearby countries. |
 
 ## 13. Files and folders

@@ -28,8 +28,23 @@ public sealed record SondeTelemetry
 
     public required int FrameNumber { get; init; }
 
-    /// <summary>Timestamp reported by the sonde's GPS receiver.</summary>
+    /// <summary>Timestamp reported by the sonde's GPS receiver, converted to UTC.</summary>
     public required DateTimeOffset Timestamp { get; init; }
+
+    /// <summary>
+    /// The time exactly as the sonde sent it, before any GPS-to-UTC leap-second correction, or
+    /// null when it is the same as <see cref="Timestamp"/>. SondeHub wants this, not the UTC time.
+    /// </summary>
+    public DateTimeOffset? ReportedTimestamp { get; init; }
+
+    /// <summary>What the decoder said the sonde's time is ("GPS" or "UTC"), or null if it did not say.</summary>
+    public string? TimeReference { get; init; }
+
+    /// <summary>
+    /// The decoder gave no readable time, so <see cref="Timestamp"/> is the PC's clock at receipt.
+    /// Such frames are shown but never uploaded.
+    /// </summary>
+    public bool TimeFromReceiverClock { get; init; }
 
     public required double Latitude { get; init; }
 

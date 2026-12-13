@@ -177,4 +177,59 @@ public class SondeHubTelemetryFormatterTests
         Assert.Equal("a@b.c", (string?)json["uploader_contact_email"]);
         Assert.False((bool?)json["mobile"]);
     }
+
+    [Fact]
+    public void GpsTime_IsUploadedAsSentWithItsLabel()
+    {
+        // The parser converted 12:00:21 GPS to 12:00:03 UTC; SondeHub wants the GPS time.
+        var frame = Frame() with
+        {
+            ReportedTimestamp = Heard.AddSeconds(16),
+            TimeReference = "GPS",
+        };
+
+        var json = SondeHubTelemetryFormatter.Format(frame, Station, null, out _);
+
+        Assert.Equal("2026-12-06T12:00:21.000000Z", (string?)json!["datetime"]);
+        Assert.Equal("GPS", (string?)json["ref_datetime"]);
+    }
+
+    [Fact]
+    public void NoTimeLabel_SendsNoRefDatetime()
+    {
+        var json = SondeHubTelemetryFormatter.Format(Frame(), Station, null, out _);
+
+        Assert.Null(json!["ref_datetime"]);
+    }
+
+    [Fact]
+    public void DfmFrameNumber_ComesFromTheTimeAsSent()
+    {
+        var frame = Frame(SondeType.Dfm09, "DFM-19012345", null) with { ReportedTimestamp = Heard.AddSeconds(16) };
+
+        var json = SondeHubTelemetryFormatter.Format(frame, Station, null, out _);
+
+        Assert.Equal(Heard.AddSeconds(16).ToUnixTimeSeconds(), (long?)json!["frame"]);
+    }
+
+    [Fact]
+    public void FrameTimedByThePcClock_IsNotUploaded()
+    {
+        var json = SondeHubTelemetryFormatter.Format(Frame() with { TimeFromReceiverClock = true }, Station, null, out var rejection);
+
+        Assert.Null(json);
+        Assert.NotNull(rejection);
+    }
+
+    [Fact]
+    public void StationPosition_IsRoundedToAboutAMetre()
+    {
+        var station = Station with { Position = (33.123456789, -96.987654321, 180.456) };
+
+        var frame = SondeHubTelemetryFormatter.Format(Frame(), station, null, out _);
+        var listener = SondeHubTelemetryFormatter.FormatListener(station);
+
+        Assert.Equal("[33.12346,-96.98765,180.5]", frame!["uploader_position"]!.ToJsonString());
+        Assert.Equal("[33.12346,-96.98765,180.5]", listener["uploader_position"]!.ToJsonString());
+    }
 }

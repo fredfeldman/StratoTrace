@@ -72,10 +72,9 @@ public static class SondeHubTelemetryFormatter
             ["type"] = type,
             ["serial"] = serial,
             ["frame"] = FrameNumber(frame),
-            ["datetime"] = FormatTime(frame.Timestamp),
-
-            // The parser has already removed the GPS leap seconds, so this is UTC.
-            ["ref_datetime"] = "UTC",
+            // SondeHub wants the time exactly as the sonde sent it (GPS time for most RS41s),
+            // labelled with what the decoder says it is, not converted to UTC.
+            ["datetime"] = FormatTime(SentTime(frame)),
             ["lat"] = frame.Latitude,
             ["lon"] = frame.Longitude,
             ["alt"] = frame.AltitudeMeters,
@@ -84,6 +83,11 @@ public static class SondeHubTelemetryFormatter
             ["heading"] = frame.Heading,
         };
 
+        if (frame.TimeReference is { Length: > 0 } reference)
+        {
+            output["ref_datetime"] = reference;
+        }
+
         if (subtype is not null)
         {
             output["subtype"] = subtype;
@@ -91,7 +95,7 @@ public static class SondeHubTelemetryFormatter
 
         if (station.Position is { } position)
         {
-            output["uploader_position"] = new JsonArray(position.Latitude, position.Longitude, position.AltitudeMeters);
+            output["uploader_position"] = StationPosition(position);
         }
 
         if (!string.IsNullOrWhiteSpace(station.Antenna))
@@ -164,7 +168,7 @@ public static class SondeHubTelemetryFormatter
             ["software_version"] = station.SoftwareVersion,
             ["uploader_callsign"] = station.Callsign,
             ["uploader_position"] = station.Position is { } position
-                ? new JsonArray(position.Latitude, position.Longitude, position.AltitudeMeters)
+                ? StationPosition(position)
                 : null,
             ["uploader_antenna"] = station.Antenna ?? string.Empty,
             ["mobile"] = false,
@@ -180,6 +184,11 @@ public static class SondeHubTelemetryFormatter
 
     private static string? Validate(SondeTelemetry frame)
     {
+        if (frame.TimeFromReceiverClock)
+        {
+            return "the decoder gave no time for the frame";
+        }
+
         if (frame.IsEncrypted)
         {
             return "encrypted sonde";
@@ -262,9 +271,19 @@ public static class SondeHubTelemetryFormatter
     /// </summary>
     private static long FrameNumber(SondeTelemetry frame) => frame.Type switch
     {
-        SondeType.Dfm09 or SondeType.Dfm17 or SondeType.M10 or SondeType.M20 => frame.Timestamp.ToUnixTimeSeconds(),
+        SondeType.Dfm09 or SondeType.Dfm17 or SondeType.M10 or SondeType.M20 => SentTime(frame).ToUnixTimeSeconds(),
         _ => frame.FrameNumber,
     };
+
+    /// <summary>The time as the sonde sent it, before StratoTrace converted GPS time to UTC.</summary>
+    private static DateTimeOffset SentTime(SondeTelemetry frame) => frame.ReportedTimestamp ?? frame.Timestamp;
+
+    /// <summary>
+    /// The station as [lat, lon, alt], to 5 decimal places (about 1 m) and 0.1 m: SondeHub asks for
+    /// no more precision than other uploaders send.
+    /// </summary>
+    private static JsonArray StationPosition((double Latitude, double Longitude, double AltitudeMeters) position) =>
+        new(Math.Round(position.Latitude, 5), Math.Round(position.Longitude, 5), Math.Round(position.AltitudeMeters, 1));
 
     internal static string FormatTime(DateTimeOffset time) =>
         time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture);
