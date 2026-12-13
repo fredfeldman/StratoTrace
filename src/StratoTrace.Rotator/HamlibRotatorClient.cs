@@ -22,7 +22,7 @@ public sealed class HamlibRotatorClient : IAsyncDisposable
     private readonly string _host;
     private readonly int _port;
     private readonly RotatorLimits _limits;
-    private readonly TimeSpan _responseTimeout;
+    private TimeSpan _responseTimeout;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private TcpClient? _client;
@@ -45,6 +45,20 @@ public sealed class HamlibRotatorClient : IAsyncDisposable
     }
 
     public RotatorLimits Limits => _limits;
+
+    /// <summary>
+    /// How long to wait for each reply. Settable for tests that need a short timeout for one
+    /// command and a generous one for the next.
+    /// </summary>
+    internal TimeSpan ResponseTimeout
+    {
+        get => _responseTimeout;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, TimeSpan.Zero);
+            _responseTimeout = value;
+        }
+    }
 
     public bool IsConnected => _client?.Connected == true;
 

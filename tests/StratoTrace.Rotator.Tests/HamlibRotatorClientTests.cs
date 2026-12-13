@@ -162,6 +162,11 @@ public sealed class HamlibRotatorClientTests
         // The client closed the old socket rather than leaking it: the server sees end-of-stream.
         Assert.Equal(1, await first.WaitAsync(TestTimeout));
 
+        // The short timeout was only to make the silent server time out. This server answers, but
+        // a busy machine can take longer than 300 ms to deliver the reply, so wait as long as the
+        // other tests do.
+        client.ResponseTimeout = TestTimeout;
+
         var second = rotctld.ServeOneAsync(_ => "RPRT 0");
         await client.ConnectAsync();
         await client.SetPositionAsync(new RotatorPosition(2, 2));
