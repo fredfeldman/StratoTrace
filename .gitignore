@@ -30,3 +30,6 @@ SDRReferences/
 
 ## Large local archive (the reference capture .wav is stored with Git LFS)
 *.zip
+
+## Downloaded sample recordings for testing (large; never committed)
+testdata/

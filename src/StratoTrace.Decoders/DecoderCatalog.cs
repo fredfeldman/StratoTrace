@@ -16,10 +16,12 @@ public sealed class DecoderCatalog
         [SondeType.Dfm17] = "dfm09mod",
         [SondeType.M10] = "m10m20mod",
         [SondeType.M20] = "m10m20mod",
+        [SondeType.Imet4] = "imet4iq",
         [SondeType.Imet54] = "imet54mod",
         [SondeType.MeiseiIms100] = "meisei100mod",
         [SondeType.MeiseiRs11g] = "meisei100mod",
         [SondeType.Lms6] = "lms6Xmod",
+        [SondeType.Mrz] = "mp3h1mod",
     };
 
     private readonly string[] _probePaths;

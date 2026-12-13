@@ -60,12 +60,12 @@ public sealed record DecoderProcessOptions
     /// </summary>
     private static bool HasEccOption(SondeType type) => type is SondeType.Rs41 or SondeType.Rs92
         or SondeType.Dfm09 or SondeType.Dfm17 or SondeType.Imet54 or SondeType.Lms6
-        or SondeType.MeiseiIms100 or SondeType.MeiseiRs11g;
+        or SondeType.MeiseiIms100 or SondeType.MeiseiRs11g or SondeType.Mrz;
 
     /// <summary>The types whose decoder has "--ptu". lms6Xmod has none; it always sends what it has.</summary>
     private static bool HasPtuOption(SondeType type) => type is SondeType.Rs41 or SondeType.Rs92
         or SondeType.Dfm09 or SondeType.Dfm17 or SondeType.M10 or SondeType.M20 or SondeType.Imet54
-        or SondeType.MeiseiIms100 or SondeType.MeiseiRs11g;
+        or SondeType.MeiseiIms100 or SondeType.MeiseiRs11g or SondeType.Mrz;
 
     public IReadOnlyList<string> BuildArguments()
     {
@@ -94,7 +94,9 @@ public sealed record DecoderProcessOptions
             arguments.Add("--ptu");
         }
 
-        arguments.Add("--IQ");
+        // imet4iq (iMet-4) is a separate program from the demod/mod decoders and spells the
+        // baseband-IQ switch in lower case; it has neither --ecc nor --ptu.
+        arguments.Add(SondeType == SondeType.Imet4 ? "--iq" : "--IQ");
         arguments.Add(NormalizedOffset.ToString("0.0####", System.Globalization.CultureInfo.InvariantCulture));
 
         if (LowPassIq)

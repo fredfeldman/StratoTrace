@@ -50,19 +50,27 @@ public static class SondeJsonParser
             // Tracking is keyed by serial: a frame without one cannot be attributed to a sonde,
             // and a shared placeholder would merge every such sonde into one bogus track.
             var serial = GetString(root, "id")?.Trim();
-            if (string.IsNullOrEmpty(serial))
+            if (string.IsNullOrEmpty(serial) || IsPlaceholderSerial(serial))
             {
                 return false;
             }
 
             var txFrequencyKhz = GetInt32(root, "tx_frequency");
+            var type = ParseType(typeElement.GetString(), GetString(root, "subtype"));
+            var frame = GetInt32(root, "frame") ?? 0;
+            var timestamp = ParseTimestamp(GetString(root, "datetime"), GetString(root, "ref_datetime"), DateTimeOffset.UtcNow);
+
+            if (type == SondeType.Imet4)
+            {
+                serial = Imet4Serial(timestamp, frame, GetInt32(root, "freq"));
+            }
 
             telemetry = new SondeTelemetry
             {
-                Type = ParseType(typeElement.GetString(), GetString(root, "subtype")),
+                Type = type,
                 SerialNumber = serial,
-                FrameNumber = GetInt32(root, "frame") ?? 0,
-                Timestamp = ParseTimestamp(GetString(root, "datetime"), GetString(root, "ref_datetime")),
+                FrameNumber = frame,
+                Timestamp = timestamp,
                 Latitude = latitude,
                 Longitude = longitude,
                 AltitudeMeters = altitude,
@@ -134,12 +142,52 @@ public static class SondeJsonParser
     /// <summary>GPS-UTC offset in seconds, unchanged since 2017-01-01.</summary>
     internal const int GpsUtcLeapSeconds = 18;
 
-    private static DateTimeOffset ParseTimestamp(string? value, string? reference)
+    /// <summary>
+    /// What a decoder sends before it has the whole serial: dfm09mod "DFM-xxxxxxxx" and m10m20mod
+    /// "000-0-00000". Tracking them would put a short bogus sonde on the map and in the flight log.
+    /// </summary>
+    internal static bool IsPlaceholderSerial(string serial) =>
+        serial.Contains("xxxx", StringComparison.OrdinalIgnoreCase)
+        || serial.Contains("000-0-00000", StringComparison.Ordinal);
+
+    /// <summary>
+    /// imet4iq reports every iMet-4 as "iMet": the sonde sends no serial. Like radiosonde_auto_rx,
+    /// a sonde is told apart by when it was switched on (frame time less one second per frame) and
+    /// the channel it is on, hashed into "IMET-" and 8 hex digits. The channel is rounded to 10 kHz
+    /// so a decoder restart on a slightly different estimate keeps the same serial.
+    /// </summary>
+    internal static string Imet4Serial(DateTimeOffset timestamp, int frame, int? channelKhz)
     {
+        var poweredOn = timestamp.UtcDateTime.AddSeconds(-frame);
+        var channelMhz = channelKhz is > 0 ? Math.Round(channelKhz.Value / 10.0) / 100.0 : 0;
+        var key = poweredOn.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)
+            + channelMhz.ToString("F2", CultureInfo.InvariantCulture);
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(key));
+        return "IMET-" + Convert.ToHexString(hash)[^8..];
+    }
+
+    internal static DateTimeOffset ParseTimestamp(string? value, string? reference, DateTimeOffset now)
+    {
+        // imet4iq sends only the time of day ("12:34:56Z"). Take the date that puts it nearest now,
+        // so a frame just before UTC midnight is not dated almost a day ahead.
+        if (value is { Length: 9 } && value[^1] is 'Z' or 'z' &&
+            TimeSpan.TryParseExact(value[..8], @"hh\:mm\:ss", CultureInfo.InvariantCulture, out var timeOfDay))
+        {
+            var today = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).Add(timeOfDay);
+            var nearest = (today - now).TotalHours switch
+            {
+                > 12 => today.AddDays(-1),
+                < -12 => today.AddDays(1),
+                _ => today,
+            };
+
+            return nearest;
+        }
+
         if (!DateTimeOffset.TryParse(
                 value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var parsed))
         {
-            return DateTimeOffset.UtcNow;
+            return now;
         }
 
         // The decoders label the "Z" datetime with ref_datetime. "GPS" (rs41mod from the regular

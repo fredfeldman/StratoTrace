@@ -192,6 +192,9 @@ public class DecoderProcessOptionsTests
         { SondeType.Lms6, ["--ecc"] },
         { SondeType.MeiseiIms100, ["--ecc", "--ptu"] },
         { SondeType.MeiseiRs11g, ["--ecc", "--ptu"] },
+        { SondeType.Mrz, ["--ecc", "--ptu"] },
+        // imet4iq spells the IQ switch in lower case and has neither --ecc nor --ptu.
+        { SondeType.Imet4, ["--iq"] },
     };
 
     [Theory]
@@ -211,5 +214,19 @@ public class DecoderProcessOptionsTests
         var switches = arguments.Where(argument => argument.StartsWith("--", StringComparison.Ordinal));
         Assert.All(switches, flag => Assert.Contains(flag, accepted.Concat(common)));
         Assert.Equal(accepted.Order(), switches.Except(common).Order());
+    }
+
+    [Fact]
+    public void Imet4GetsLowerCaseIqSwitch_SinceImet4iqHasNoUpperCaseOne()
+    {
+        var arguments = new DecoderProcessOptions
+        {
+            SondeType = SondeType.Imet4,
+            ExecutablePath = "imet4iq.exe",
+            SampleRate = 48_000,
+        }.BuildArguments();
+
+        Assert.DoesNotContain("--IQ", arguments);
+        Assert.Equal("0.0", arguments[arguments.ToList().IndexOf("--iq") + 1]);
     }
 }

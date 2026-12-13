@@ -45,7 +45,7 @@ The decoders are GPL-3.0 programs from [rs1729/RS](https://github.com/rs1729/RS)
 
 ```powershell
 git clone https://github.com/rs1729/RS.git SDRReferences/rs1729-RS
-.\native\build-decoders.ps1 -Decoders rs41mod,rs92mod,dfm09mod,m10m20mod,imet54mod,meisei100mod,lms6Xmod,mp3h1mod,mts01mod
+.\native\build-decoders.ps1 -Decoders rs41mod,rs92mod,dfm09mod,m10m20mod,imet54mod,meisei100mod,lms6Xmod,mp3h1mod,mts01mod,imet4iq
 ```
 
 The script copies the sources into `native/build` and patches them so the decoders can read a live stream from stdin. It then compiles them with `-DCYGWIN` so stdin is read in binary mode.

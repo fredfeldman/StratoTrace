@@ -173,6 +173,52 @@ Write-Host "Patched $patchedReads streaming reads in demod_mod.c" -ForegroundCol
 $modDirectory = $patchedDirectory
 
 foreach ($decoder in $Decoders) {
+    # imet4iq (iMet-4) is a standalone program in imet/, not part of demod/mod: it has its own
+    # demodulator and does not use demod_mod.c, so it gets the streaming-read helper injected
+    # into its own source, after its system includes, with the same reads swapped over.
+    if ($decoder -eq 'imet4iq') {
+        $imetSource = Join-Path $Source 'imet\imet4iq.c'
+        if (-not (Test-Path $imetSource)) {
+            Write-Warning "Skipping 'imet4iq': $imetSource not found."
+            continue
+        }
+
+        $imet = Get-Content $imetSource -Raw
+        $anchor = [regex]'#include <math\.h>'
+        if (-not $anchor.IsMatch($imet)) {
+            throw 'Could not find the <math.h> include anchor in imet4iq.c; upstream layout changed.'
+        }
+
+        $imetHelper = $helper -replace '#include "demod_mod\.h"', ''
+        $imet = $anchor.Replace($imet, { param($m) "#include <math.h>`r`n$imetHelper" }, 1)
+
+        $imetLines = $imet -split "`r?`n"
+        $imetReads = 0
+        for ($i = 0; $i -lt $imetLines.Count; $i++) {
+            if ($imetLines[$i] -match 'bps/8' -and $imetLines[$i] -match '\bfread\(') {
+                $imetLines[$i] = $imetLines[$i] -replace '\bfread\(', 'fread_full('
+                $imetReads++
+            }
+        }
+
+        if ($imetReads -lt 4) {
+            throw "Expected to patch at least 4 streaming reads in imet4iq.c, patched $imetReads."
+        }
+
+        $imetPath = Join-Path $patchedDirectory 'imet4iq.c'
+        Set-Content -Path $imetPath -Value ($imetLines -join "`r`n") -Encoding ASCII
+        $target = Join-Path $OutputDirectory 'imet4iq.exe'
+
+        Write-Host "Building imet4iq ($imetReads streaming reads patched)..." -NoNewline
+        if (-not (Invoke-Compile $patchedDirectory @('imet4iq.c') $target @('-O3', '-DCYGWIN'))) {
+            Write-Host " FAILED" -ForegroundColor Red
+            exit 1
+        }
+
+        Write-Host " -> $target" -ForegroundColor Green
+        continue
+    }
+
     $entry = Join-Path $modDirectory "$decoder.c"
     if (-not (Test-Path $entry)) {
         Write-Warning "Skipping '$decoder': $entry not found."
