@@ -103,3 +103,26 @@ solution, and NO code is copied from them into src/. They exist to study approac
   xunit / SkippableFact ........ Apache-2.0 / MIT
 
 All permissive; none impose copyleft obligations on the application.
+
+
+5. Map tiles and online data  -  fetched at run time, not shipped
+------------------------------------------------------------
+None of these are included in the source or the installer. The app downloads them while it runs
+and keeps a cache in %LOCALAPPDATA%\StratoTrace. Their licences cover that data, not the code.
+
+  OpenStreetMap street map tiles
+    Data (c) OpenStreetMap contributors, Open Database License (ODbL) 1.0;
+    https://www.openstreetmap.org/copyright
+    Tiles from tile.openstreetmap.org, used under the OSM Foundation's tile usage policy
+    (https://operations.osmfoundation.org/policies/tiles/). The credit is shown on the map.
+
+  EOxCloudless aerial imagery (the "Aerial" base map)
+    EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus
+    Sentinel data 2025). Creative Commons Attribution-NonCommercial-ShareAlike 4.0 (CC BY-NC-SA).
+    NON-COMMERCIAL USE ONLY: a commercial build of StratoTrace would need a licence from EOX or
+    another imagery source. The credit is shown on the map.
+
+  SondeHub (https://sondehub.org)
+    Chase-car positions are read from SondeHub's API and live feed; launch sites can be imported
+    from it. SondeHub data is licensed CC BY-SA. Uploads to SondeHub, when enabled, are shared
+    under the same licence.
