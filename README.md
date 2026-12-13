@@ -63,7 +63,7 @@ dotnet run --project src/StratoTrace.App
 
 ### 3. Try it without a radio
 
-On the Radio tab, click **Replay capture...** and choose `radiosonde.2022-02-15T13_23_20_419.wav`. This is a real RS41 recording at 405.81 MHz. Then click **Find sondes** and **Decode**, and the sonde appears on the Decode and Map tabs.
+On the Radio tab, click **Simulate** to see what each sonde type looks like, or click **Replay capture...** and choose an IQ recording of a sonde (a `.wav` file, or a `.cf32` file with its `.json` next to it). Then click **Find sondes** and **Decode**, and the sonde appears on the Decode and Map tabs.
 
 ## Building the installer
 

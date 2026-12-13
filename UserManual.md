@@ -73,7 +73,7 @@ If you know the sonde's frequency, you can skip steps 7–8: on the **Decode** t
 
 ## 4. Trying it without a radio
 
-**Replay a recording.** Click **Replay capture...** on the Radio tab and choose an IQ recording. The source download includes a real RS41 recording, `radiosonde.2022-02-15T13_23_20_419.wav`, at 405.81 MHz. Click **Find sondes in window**, then **Decode**, and the sonde appears on the Decode and Map tabs.
+**Replay a recording.** Click **Replay capture...** on the Radio tab and choose an IQ recording. Use one you made with **Record IQ**, or a stereo IQ `.wav` recorded by another SDR program. Click **Find sondes in window**, then **Decode**, and the sonde appears on the Decode and Map tabs.
 
 **Use the simulator.** Pick a sonde type in the box next to **Simulate**, or **All types**, and click **Simulate**. StratoTrace makes up sonde signals in receiver noise, so you can see what each type looks like on the spectrum and waterfall. Each simulated signal has its type's real symbol rate, line coding and sync header, and is labelled on the spectrum. The data inside is random, so simulated signals show what a type looks like but don't decode into telemetry.
 

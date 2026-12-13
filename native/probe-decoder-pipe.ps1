@@ -2,8 +2,8 @@
 # still needed once stdin is genuinely in binary mode (-DCYGWIN).
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
-    # The RS41 recording at the root of the repository, unless another is given.
-    [string]$Capture = (Join-Path $PSScriptRoot '..\radiosonde.2022-02-15T13_23_20_419.wav')
+    # An IQ recording of a sonde to stream through the decoder.
+    [Parameter(Mandatory = $true)][string]$Capture
 )
 
 $psi = New-Object System.Diagnostics.ProcessStartInfo
