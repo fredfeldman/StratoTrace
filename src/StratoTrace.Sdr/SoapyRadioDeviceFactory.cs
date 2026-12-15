@@ -33,6 +33,9 @@ public sealed class SoapyRadioDeviceFactory : IRadioDeviceFactory
 
         var devices = results
             .Select(ToDeviceInfo)
+
+            // SDRplay radios are opened without SoapySDR (see SdrplayRadioDeviceFactory), so they aren't listed twice.
+            .Where(device => !(Sdrplay.SdrplayRadioDeviceFactory.HandlesSdrplay && SdrplayService.IsSdrplayDriver(device.Driver)))
             .OrderBy(device => Array.IndexOf(PreferredDrivers, device.Driver) is var index && index >= 0
                 ? index
                 : PreferredDrivers.Length)

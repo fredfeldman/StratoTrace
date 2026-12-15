@@ -16,6 +16,7 @@ using StratoTrace.Data.AeroHub;
 using StratoTrace.Data.SondeHub;
 using StratoTrace.Decoders;
 using StratoTrace.Sdr;
+using StratoTrace.Sdr.Sdrplay;
 using Serilog;
 
 namespace StratoTrace.App;
@@ -179,6 +180,9 @@ public partial class App : Application
 
     private static void ConfigureServices(HostBuilderContext context, IServiceCollection services)
     {
+        // SDRplay radios are opened the way HackRFTools does it (SDRconnect or the SDRplay API), not through SoapySDR.
+        services.AddSingleton<SdrplayOptions>();
+        services.AddSingleton<IRadioDeviceFactory, SdrplayRadioDeviceFactory>();
         services.AddSingleton<IRadioDeviceFactory, SoapyRadioDeviceFactory>();
         services.AddSingleton<RadioDeviceRegistry>();
         services.AddSingleton<IqDistributor>();

@@ -9,6 +9,7 @@ using StratoTrace.App.Services;
 using StratoTrace.Core;
 using StratoTrace.Dsp;
 using StratoTrace.Sdr;
+using StratoTrace.Sdr.Sdrplay;
 using StratoTrace.Sdr.Simulation;
 
 namespace StratoTrace.App.ViewModels;
@@ -30,6 +31,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     private readonly WindowScan _windowScan = new(FftSize);
     private readonly WindowScan _watchScan = new(FftSize);
     private readonly SondeWatchService _watch;
+    private readonly SdrplayOptions _sdrplay;
     private readonly DispatcherTimer _watchTimer;
     private readonly DispatcherTimer _renderTimer;
     private readonly DispatcherTimer _recordingTimer;
@@ -41,6 +43,9 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     private ChannelReader<IqBlock>? _spectrumFeed;
     private CancellationTokenSource? _pumpCts;
     private Task? _pumpTask;
+    private CancellationTokenSource? _reconnectCts;
+    private DateTimeOffset _lastReconnectAt = DateTimeOffset.MinValue;
+    private int _lastReconnectAttempt;
     private double[] _sampleRateOptions = [.. DefaultSampleRates];
     private string? _preferredDeviceString;
 
@@ -74,9 +79,11 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         BandScanService bandScan,
         MultiDecodeService decoders,
         SondeWatchService watch,
+        SdrplayOptions sdrplay,
         ILogger<RadioViewModel> logger)
     {
         _watch = watch;
+        _sdrplay = sdrplay;
         _session = session;
         _recorder = recorder;
         _tuning = tuning;
@@ -237,8 +244,25 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(StartCommand))]
-    [NotifyPropertyChangedFor(nameof(CanUseBiasTee), nameof(BiasTeeToolTip))]
+    [NotifyPropertyChangedFor(nameof(CanUseBiasTee), nameof(BiasTeeToolTip), nameof(ShowSdrconnectChoice))]
     private RadioDeviceInfo? _selectedDevice;
+
+    /// <summary>
+    /// Receive an SDRplay through SDRconnect's engine instead of the SDRplay API service, as
+    /// HackRFTools does. Applies at the next Start.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanUseBiasTee), nameof(BiasTeeToolTip))]
+    private bool _useSdrconnect = true;
+
+    /// <summary>An SDRplay is chosen and SDRconnect is installed, so the engine can be picked.</summary>
+    public bool ShowSdrconnectChoice =>
+        SdrplayOptions.SdrconnectInstalled && SdrplayService.IsSdrplayDriver(SelectedDevice?.Driver);
+
+    partial void OnUseSdrconnectChanged(bool value) => _sdrplay.UseSdrconnect = value;
+
+    private bool ThroughSdrconnect =>
+        SdrplayService.IsSdrplayDriver(SelectedDevice?.Driver) && _sdrplay.UsesSdrconnect;
 
     /// <summary>True while looking for radios, which can take a few seconds.</summary>
     [ObservableProperty]
@@ -247,10 +271,12 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
     /// <summary>The chosen radio has a bias-T that StratoTrace knows how to switch.</summary>
     public bool CanUseBiasTee =>
-        SelectedDevice is null || DriverSettings.BiasTeeKeyFor(SelectedDevice.Driver) is not null;
+        SelectedDevice is null || (DriverSettings.BiasTeeKeyFor(SelectedDevice.Driver) is not null && !ThroughSdrconnect);
 
     public string BiasTeeToolTip => CanUseBiasTee
         ? "Powers a preamplifier at the antenna through the cable. Only use it with equipment that needs it."
+        : ThroughSdrconnect
+        ? "Not available through SDRconnect: its WebSocket API has no bias-T control. Untick Use SDRconnect to use it."
         : $"Not available: StratoTrace can't switch a bias-T on this radio ({SelectedDevice?.Driver}). " +
           "Some radios, such as the Airspy HF+, have none.";
 
@@ -304,6 +330,11 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         nameof(DecodeCandidateCommand),
         nameof(DecodeAllCandidatesCommand))]
     private bool _isStreaming;
+
+    /// <summary>The radio's stream died and the app is waiting to open it again.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(StopCommand))]
+    private bool _isReconnecting;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(StartRecordingCommand), nameof(StopRecordingCommand), nameof(ScanBandCommand))]
@@ -436,7 +467,8 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
     private bool CanStart() => !IsStreaming;
 
-    private bool CanStartRadio() => SelectedDevice is not null && !IsStreaming && !IsSearchingDevices;
+    private bool CanStartRadio() =>
+        SelectedDevice is not null && !IsStreaming && !IsSearchingDevices && !IsReconnecting;
 
     [RelayCommand(CanExecute = nameof(CanStartRadio))]
     private async Task StartAsync()
@@ -473,15 +505,24 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to start streaming");
-            await StopAsync();
+            await StopStreamingAsync();
             Status = $"Start failed: {SdrplayService.ProblemFor(selected.Driver) ?? ex.Message}";
         }
     }
 
-    private bool CanStop() => IsStreaming;
+    private bool CanStop() => IsStreaming || IsReconnecting;
+
+    private bool CanDecode() => IsStreaming;
 
     [RelayCommand(CanExecute = nameof(CanStop))]
     private async Task StopAsync()
+    {
+        // Stopping on purpose also gives up waiting for a radio that dropped out.
+        CancelReconnect();
+        await StopStreamingAsync();
+    }
+
+    private async Task StopStreamingAsync()
     {
         _renderTimer.Stop();
 
@@ -680,7 +721,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Decodes a candidate in place — no retuning, so other channels keep running.</summary>
-    [RelayCommand(CanExecute = nameof(CanStop))]
+    [RelayCommand(CanExecute = nameof(CanDecode))]
     private async Task DecodeCandidateAsync(CarrierCandidate? candidate)
     {
         if (candidate is null)
@@ -1122,6 +1163,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         AutomaticGain = settings.AutomaticGain ?? AutomaticGain;
         FrequencyCorrectionPpm = settings.FrequencyCorrectionPpm ?? FrequencyCorrectionPpm;
         BiasTee = settings.BiasTee ?? BiasTee;
+        UseSdrconnect = settings.UseSdrconnect ?? UseSdrconnect;
         CaptureDirectory = string.IsNullOrWhiteSpace(settings.CaptureDirectory)
             ? CaptureDirectory
             : settings.CaptureDirectory;
@@ -1141,6 +1183,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         AutomaticGain = AutomaticGain,
         FrequencyCorrectionPpm = FrequencyCorrectionPpm,
         BiasTee = BiasTee,
+        UseSdrconnect = UseSdrconnect,
         CaptureDirectory = CaptureDirectory,
         BandStartMhz = BandStartMhz,
         BandEndMhz = BandEndMhz,
@@ -1482,10 +1525,134 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
                 _pumpTask = null;
                 var driver = SelectedDevice?.Driver;
+
+                // A live radio is opened again; a replay or the simulator that ended just stops.
+                if (!_session.IsReplaying && SelectedDevice is not null)
+                {
+                    await ReconnectAsync(endReason);
+                    return;
+                }
+
                 await StopAsync();
                 Status = SdrplayService.ProblemFor(driver) is { } problem ? $"{endReason}. {problem}" : endReason;
             });
         }
+    }
+
+    /// <summary>
+    /// The live radio's stream died (unplugged, a USB reset, a driver error). Rather than leave
+    /// everything stopped until someone notices, keep trying to open the radio again, and once it
+    /// is back restart the decoders that were running, on the same sondes.
+    /// </summary>
+    private async Task ReconnectAsync(string endReason)
+    {
+        var restore = _decoders.Channels
+            .Select(channel => (channel.SondeType, channel.FrequencyMhz, Watched: _watch.Started(channel)))
+            .ToList();
+        var wasRecording = IsRecording;
+
+        CancelReconnect();
+        var cts = new CancellationTokenSource();
+        _reconnectCts = cts;
+
+        await StopStreamingAsync();
+        IsReconnecting = true;
+
+        _logger.LogWarning(
+            "{Reason}: reopening the radio, then {Count} decoder(s)", endReason, restore.Count);
+        _decoders.Report($"{endReason}. Trying to open the radio again; press Stop to give up.");
+
+        // A radio that came back but died again at once (it opened, then gave no samples) carries
+        // on the schedule where it left off, rather than retrying every couple of seconds forever.
+        var firstAttempt = DateTimeOffset.UtcNow - _lastReconnectAt < TimeSpan.FromMinutes(1)
+            ? _lastReconnectAttempt + 1
+            : 1;
+
+        var lastProblem = string.Empty;
+        try
+        {
+            for (var attempt = firstAttempt; ; attempt++)
+            {
+                var delay = RadioReconnectSchedule.DelayBefore(attempt);
+                Status = $"{endReason}{lastProblem}. Opening the radio again in {delay.TotalSeconds:0} s " +
+                         $"(try {attempt}); Stop gives up.";
+
+                await Task.Delay(delay, cts.Token);
+
+                // While the radio opens, Stop is off as for any start: it can't interrupt one.
+                IsReconnecting = false;
+                await StartAsync();
+                IsReconnecting = !IsStreaming;
+                cts.Token.ThrowIfCancellationRequested();
+
+                if (IsStreaming)
+                {
+                    _lastReconnectAt = DateTimeOffset.UtcNow;
+                    _lastReconnectAttempt = attempt;
+                    break;
+                }
+
+                lastProblem = Status.StartsWith("Start failed: ", StringComparison.Ordinal)
+                    ? $"; still failing ({Status["Start failed: ".Length..].TrimEnd('.')})"
+                    : string.Empty;
+            }
+        }
+        catch (OperationCanceledException) when (cts.Token.IsCancellationRequested)
+        {
+            // Stop, another source, or the app closing: whoever cancelled has set things up.
+            return;
+        }
+        finally
+        {
+            if (ReferenceEquals(_reconnectCts, cts))
+            {
+                _reconnectCts = null;
+                IsReconnecting = false;
+            }
+
+            cts.Dispose();
+        }
+
+        var restarted = 0;
+        foreach (var (type, mhz, watched) in restore)
+        {
+            if (await _decoders.StartChannelAsync(type, mhz) is not { } channel)
+            {
+                continue;
+            }
+
+            restarted++;
+            if (watched)
+            {
+                _watch.Adopt(channel);
+            }
+        }
+
+        var message = "The radio is back after a dropout";
+        if (restore.Count > 0)
+        {
+            message += $"; {restarted} of {restore.Count} decoder(s) restarted";
+        }
+
+        if (wasRecording)
+        {
+            message += ". The recording stopped at the dropout and was not restarted";
+        }
+
+        _decoders.Report(message + ".");
+        Status = $"{Status}. Back after a dropout.";
+    }
+
+    private void CancelReconnect()
+    {
+        var cts = Interlocked.Exchange(ref _reconnectCts, null);
+        if (cts is null)
+        {
+            return;
+        }
+
+        cts.Cancel();
+        IsReconnecting = false;
     }
 
     private void UpdateSpectrum()

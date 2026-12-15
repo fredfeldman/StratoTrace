@@ -5,6 +5,7 @@
              xmlns:local="clr-namespace:StratoTrace.App">
     <Application.Resources>
         <converters:InverseBooleanConverter x:Key="InverseBoolean" />
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibility" />
         <converters:UnitValueConverter x:Key="UnitValue" />
         <converters:LookAnglesConverter x:Key="LookAngles" />
         <converters:SampleRateConverter x:Key="SampleRateText" />

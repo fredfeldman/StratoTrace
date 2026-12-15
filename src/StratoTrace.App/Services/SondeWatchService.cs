@@ -51,6 +51,12 @@ public sealed class SondeWatchService
     /// </summary>
     public bool Started(DecodeChannel channel) => _started.Contains(channel);
 
+    /// <summary>
+    /// Takes on a decoder restarted after the radio came back, which the watch had started before
+    /// it dropped out, so it is still stopped again if it goes quiet.
+    /// </summary>
+    public void Adopt(DecodeChannel channel) => _started.Add(channel);
+
     /// <summary>The radio was stopped or retuned: every signal is worth a fresh look.</summary>
     public void Reset()
     {

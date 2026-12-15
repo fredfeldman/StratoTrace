@@ -32,7 +32,7 @@ This manual covers installing StratoTrace, each part of the window, and how to g
 - **An SDR** that SoapySDR supports, such as a HackRF One, an SDRplay RSP (RSPdx, RSP1A and others), an RTL-SDR, an Airspy or a BladeRF.
 - **An antenna for 400–406 MHz.** A simple vertical or a discone works. A sonde high in the sky can be heard 200–300 km away with a good antenna.
 - **SoapySDR,** which StratoTrace uses to talk to the radio. The easiest way to get it is [PothosSDR](https://downloads.myriadrf.org/builds/PothosSDR/), which includes SoapySDR and drivers for most radios. Some other SDR programs install their own copy of SoapySDR, and StratoTrace can use that too.
-- **For SDRplay radios,** SDRplay's own API from [sdrplay.com](https://www.sdrplay.com), as well as SoapySDR.
+- **For SDRplay radios,** SDRplay's own API from [sdrplay.com](https://www.sdrplay.com), and preferably SDRconnect from the same place. StratoTrace reaches SDRplay radios through them directly, not through SoapySDR (see **Use SDRconnect** below).
 
 You don't need .NET: the installer includes everything StratoTrace runs on.
 
@@ -101,8 +101,9 @@ StratoTrace remembers your radio, frequency, sample rate, antenna, gain, map opt
 
 ### Choosing the radio
 
-- **Device:** the radios SoapySDR can see. Click **Refresh** after plugging a radio in. Looking for radios and opening one can take a few seconds; the window stays usable meanwhile.
-- **Start / Stop:** open the radio and start or stop receiving. You can't change the device or sample rate while receiving. **Stop** also stops every decoder and any recording, since they use the radio's samples. If the radio is unplugged or fails while receiving, StratoTrace stops it and says why.
+- **Device:** the radios SoapySDR can see, plus SDRplay radios, which StratoTrace opens itself. Click **Refresh** after plugging a radio in. Looking for radios and opening one can take a few seconds; the window stays usable meanwhile.
+- **Use SDRconnect:** shown for an SDRplay radio when SDRconnect is installed, and on by default. StratoTrace then receives the radio through SDRconnect's engine, started hidden in the background, instead of SDRplay's API service. On some PCs the API service loses the radio after a while; SDRconnect reaches it over USB itself and is steadier. It also makes an unplugged radio easy to recover: the engine is restarted with a clean slate. Starting takes about 5 seconds. SDRconnect sets the IF gain itself, so **Gain** only sets the LNA, and it has no bias-T or **PPM** control. Untick it to use the API service instead. SDRconnect's own window must not be using the radio at the same time. The setting applies at the next **Start**.
+- **Start / Stop:** open the radio and start or stop receiving. You can't change the device or sample rate while receiving. **Stop** also stops every decoder and any recording, since they use the radio's samples. If the radio is unplugged or its stream fails while receiving, StratoTrace says why and keeps trying to open it again: after 2, 5, 10 and 20 seconds, then every 30 seconds. When the radio is back, the decoders that were running start again on the same frequencies. A recording isn't restarted. Press **Stop** to give up waiting. A replayed recording or the simulator just stops when it ends.
 - The line under the plots describes the open radio and its settings. The line below that shows the tab's status.
 
 ### Tuning
@@ -112,8 +113,8 @@ StratoTrace remembers your radio, frequency, sample rate, antenna, gain, map opt
 - **Antenna:** the radio's antenna input, for radios with more than one.
 - **PPM:** frequency correction for the radio's crystal, in parts per million. If sondes consistently appear a little off the frequencies you expect, set this to compensate. Most modern radios need 0.
 - **AGC:** automatic gain control. It's greyed out for radios without it.
-- **Gain (dB):** manual gain, used when AGC is off. The range depends on the radio; on a HackRF it covers the LNA, VGA and amplifier stages together.
-- **Bias-T:** sends DC power up the antenna cable to power a mast-head preamplifier. Only turn this on if you have a preamplifier that needs it. On some radios it can damage equipment that isn't expecting it. StratoTrace can switch the bias-T on SDRplay, HackRF, Airspy, RTL-SDR (Blog V3 and later) and bladeRF 2.0 radios. On other radios, such as the Airspy HF+, the box is greyed out. If the radio doesn't accept the setting, the status line says so.
+- **Gain (dB):** manual gain, used when AGC is off. The range depends on the radio; on a HackRF it covers the LNA, VGA and amplifier stages together. On an SDRplay, the first part of the slider takes away the LNA's attenuation, one LNA state per step (0 = most gain), and the rest raises the IF gain, 0–39 dB. Through SDRconnect, only the LNA part is there.
+- **Bias-T:** sends DC power up the antenna cable to power a mast-head preamplifier. Only turn this on if you have a preamplifier that needs it. On some radios it can damage equipment that isn't expecting it. StratoTrace can switch the bias-T on SDRplay (not through SDRconnect), HackRF, Airspy, RTL-SDR (Blog V3 and later) and bladeRF 2.0 radios. On other radios, such as the Airspy HF+, the box is greyed out. If the radio doesn't accept the setting, the status line says so.
 
 ### Spectrum and waterfall
 
@@ -415,9 +416,9 @@ To open `%LOCALAPPDATA%`, type it into the File Explorer address bar.
 | Problem | What to try |
 |---|---|
 | **"SoapySDR was not found"** | Install PothosSDR, or set `STRATOTRACE_SOAPY_DIR` to the folder that holds `SoapySDR.dll`, then restart StratoTrace. Replay and Simulate work without it. |
-| **No devices in the Device list** | Check the radio is plugged in and works in another SDR program, then click **Refresh**. Make sure SoapySDR is installed (PothosSDR), and for SDRplay radios the SDRplay API too. If SoapySDR is installed somewhere unusual, set `STRATOTRACE_SOAPY_DIR`. |
+| **No devices in the Device list** | Check the radio is plugged in and works in another SDR program, then click **Refresh**. Make sure SoapySDR is installed (PothosSDR), and for SDRplay radios the SDRplay API, or SDRconnect. If SoapySDR is installed somewhere unusual, set `STRATOTRACE_SOAPY_DIR`. |
 | **Start fails** | Another program may be using the radio; close it. Try a different sample rate. |
-| **"SDRplay's API service ... isn't running"** | Every program reaches SDRplay radios through SDRplay's API service, and Windows doesn't restart it if it crashes. Close programs using the radio, run `Restart-Service SDRplayAPIService` in an administrator PowerShell, then click **Refresh**. If the radio still doesn't appear, restart StratoTrace. StratoTrace checks the service when you click **Refresh**, when a radio fails to start, and when an SDRplay radio stops while receiving. |
+| **"SDRplay's API service ... isn't running"** | Without **Use SDRconnect**, StratoTrace reaches SDRplay radios through SDRplay's API service, and Windows doesn't restart it if it crashes. Close programs using the radio, run `Restart-Service SDRplayAPIService` in an administrator PowerShell, then click **Refresh**. If the radio still doesn't appear, restart StratoTrace. StratoTrace checks the service when you click **Refresh**, when a radio fails to start, and when an SDRplay radio stops while receiving. |
 | **A spike in the middle of the spectrum** | That's the radio's DC offset. StratoTrace removes it for radios without built-in correction. If it still shows, the radio's driver may be reporting that it corrects DC offset itself when it doesn't. |
 | **"Scan found no signals above the noise floor"** | No sonde may be in the air in your window. Most sites launch shortly before 00:00 and 12:00 UTC, and many launch at other times too. Try **Sweep band**, raise the gain, or check SondeHub's tracker for flights near you. |
 | **"Could not identify the signal"** | The signal may be too weak, or not a sonde. Raise the gain and try again, or pick the type yourself on the Decode tab. |

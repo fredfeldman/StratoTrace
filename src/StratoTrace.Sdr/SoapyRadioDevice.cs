@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+﻿﻿using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -13,6 +13,10 @@ public sealed class SoapyRadioDevice : IRadioDevice
     private const int ReadTimeoutMicroseconds = 1_000_000;
     private const int MaxConsecutiveTransientErrors = 50;
     private const int TransientErrorBackoffMilliseconds = 10;
+
+    // Some drivers report an unplugged radio only as reads that time out, forever. No samples at
+    // all for this long is treated as the stream having died.
+    private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(5);
 
     private readonly ILogger _logger;
     private readonly Channel<IqBlock> _samples;
@@ -311,6 +315,7 @@ public sealed class SoapyRadioDevice : IRadioDevice
         {
             var buffers = new[] { handle.AddrOfPinnedObject() };
             var consecutiveErrors = 0;
+            var sinceSamples = System.Diagnostics.Stopwatch.StartNew();
 
             while (!cancellationToken.IsCancellationRequested)
             {
@@ -322,12 +327,22 @@ public sealed class SoapyRadioDevice : IRadioDevice
 
                 if (read == SoapyErrorCode.Timeout)
                 {
-                    continue;
+                    if (sinceSamples.Elapsed < StallTimeout)
+                    {
+                        continue;
+                    }
+
+                    var stalled = $"No samples from the radio for {StallTimeout.TotalSeconds:0} s: " +
+                                  "it was unplugged, or its driver stopped";
+                    _logger.LogError("{Message}", stalled);
+                    _samples.Writer.TryComplete(new SoapyException(stalled));
+                    break;
                 }
 
                 if (read == SoapyErrorCode.Overflow)
                 {
                     _logger.LogWarning("Receive overflow; samples dropped by the driver");
+                    sinceSamples.Restart();
                     continue;
                 }
 
@@ -354,6 +369,7 @@ public sealed class SoapyRadioDevice : IRadioDevice
                 }
 
                 consecutiveErrors = 0;
+                sinceSamples.Restart();
 
                 var block = IqBlock.Rent(read, _sampleIndex, SampleRate, CenterFrequency);
                 scratch.AsSpan(0, read).CopyTo(block.WritableSpan);

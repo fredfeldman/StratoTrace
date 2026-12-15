@@ -33,6 +33,9 @@ public sealed record AppSettings
 
     public bool? BiasTee { get; init; }
 
+    /// <summary>Receive SDRplay radios through SDRconnect's engine rather than the SDRplay API service.</summary>
+    public bool? UseSdrconnect { get; init; }
+
     public string? CaptureDirectory { get; init; }
 
     public double? BandStartMhz { get; init; }

@@ -25,6 +25,12 @@
             <Button Content="_Refresh" Margin="6,0,0,0" Padding="10,2"
                     Command="{Binding RefreshDevicesCommand}"
                     ToolTip="Look for radios again, for example after plugging one in" />
+            <CheckBox Content="Use SDR_connect" VerticalAlignment="Center" Margin="12,0,0,0"
+                      IsChecked="{Binding UseSdrconnect}"
+                      Visibility="{Binding ShowSdrconnectChoice, Converter={StaticResource BooleanToVisibility}}"
+                      IsEnabled="{Binding IsStreaming, Converter={StaticResource InverseBoolean}}"
+                      ToolTip="Receive the SDRplay through SDRconnect's engine instead of the SDRplay API service. Steadier on PCs where the service loses the radio, and a dropout is recovered by restarting the engine. SDRconnect sets the IF gain itself, and has no bias-T or frequency-correction control. Applies at the next Start."
+                      ToolTipService.ShowOnDisabled="True" />
             <Button Content="_Start" Margin="12,0,0,0" Padding="14,2"
                     Command="{Binding StartCommand}" />
             <Button Content="St_op" Margin="6,0,0,0" Padding="14,2"
