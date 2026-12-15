@@ -15,6 +15,7 @@ public sealed class IqDistributor : IAsyncDisposable
 {
     private readonly ILogger _logger;
     private readonly List<Channel<IqBlock>> _subscribers = [];
+    private readonly Dictionary<ChannelReader<IqBlock>, Counters> _counters = [];
     private readonly Lock _gate = new();
 
     private CancellationTokenSource? _cts;
@@ -45,6 +46,7 @@ public sealed class IqDistributor : IAsyncDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed != 0, this);
 
+        var counters = new Counters();
         var channel = Channel.CreateBounded<IqBlock>(
             new BoundedChannelOptions(capacity)
             {
@@ -52,14 +54,39 @@ public sealed class IqDistributor : IAsyncDisposable
                 SingleReader = false,
                 SingleWriter = true,
             },
-            static dropped => dropped.Dispose());
+            block =>
+            {
+                block.Dispose();
+                Interlocked.Increment(ref counters.Dropped);
+            });
 
         lock (_gate)
         {
             _subscribers.Add(channel);
+            _counters[channel.Reader] = counters;
         }
 
         return channel.Reader;
+    }
+
+    /// <summary>
+    /// How many blocks this subscriber has been offered, and how many of those it lost by falling
+    /// behind. A decoder that loses blocks sees gaps in its signal and misses frames.
+    /// </summary>
+    public IqSubscriberStatistics Statistics(ChannelReader<IqBlock> reader)
+    {
+        lock (_gate)
+        {
+            return _counters.TryGetValue(reader, out var counters)
+                ? new IqSubscriberStatistics(Interlocked.Read(ref counters.Offered), Interlocked.Read(ref counters.Dropped))
+                : default;
+        }
+    }
+
+    private sealed class Counters
+    {
+        public long Offered;
+        public long Dropped;
     }
 
     public void Unsubscribe(ChannelReader<IqBlock> reader)
@@ -73,6 +100,8 @@ public sealed class IqDistributor : IAsyncDisposable
             {
                 _subscribers.Remove(match);
             }
+
+            _counters.Remove(reader);
         }
 
         if (match is null)
@@ -140,6 +169,7 @@ public sealed class IqDistributor : IAsyncDisposable
         {
             subscribers = [.. _subscribers];
             _subscribers.Clear();
+            _counters.Clear();
         }
 
         foreach (var channel in subscribers)
@@ -161,14 +191,20 @@ public sealed class IqDistributor : IAsyncDisposable
             {
                 using (block)
                 {
-                    Channel<IqBlock>[] targets;
+                    (Channel<IqBlock> Channel, Counters? Counters)[] targets;
                     lock (_gate)
                     {
-                        targets = [.. _subscribers];
+                        targets = [.. _subscribers.Select(channel =>
+                            (channel, _counters.GetValueOrDefault(channel.Reader)))];
                     }
 
-                    foreach (var target in targets)
+                    foreach (var (target, counters) in targets)
                     {
+                        if (counters is not null)
+                        {
+                            Interlocked.Increment(ref counters.Offered);
+                        }
+
                         var copy = IqBlock.Rent(
                             block.Length, block.SampleIndex, block.SampleRate, block.CenterFrequency);
                         block.Span.CopyTo(copy.WritableSpan);
@@ -213,3 +249,6 @@ public sealed class IqDistributor : IAsyncDisposable
         }
     }
 }
+
+/// <summary>Blocks offered to one subscriber of an <see cref="IqDistributor"/>, and how many it lost.</summary>
+public readonly record struct IqSubscriberStatistics(long Offered, long Dropped);

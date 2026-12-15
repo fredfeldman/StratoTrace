@@ -114,6 +114,10 @@ public class IqDistributorTests
 
         Assert.True(drained.Count <= 2, $"expected at most 2 retained blocks, got {drained.Count}");
         Assert.All(drained, value => Assert.True(value > 2, "oldest blocks should have been dropped"));
+
+        // Every block the slow subscriber lost is counted; the fast one lost none.
+        Assert.Equal(new IqSubscriberStatistics(30, 30 - drained.Count), distributor.Statistics(slow));
+        Assert.Equal(new IqSubscriberStatistics(30, 0), distributor.Statistics(fast));
     }
 
     [Fact]

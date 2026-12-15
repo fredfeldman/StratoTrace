@@ -39,6 +39,12 @@ public sealed record AppSettings
 
     public double? BandEndMhz { get; init; }
 
+    /// <summary>Scan the tuned window in the background for sondes that start transmitting.</summary>
+    public bool? WatchForNewSondes { get; init; }
+
+    /// <summary>Start a decoder for each new sonde the watch finds, not only list it.</summary>
+    public bool? DecodeNewSondesAutomatically { get; init; }
+
     public double? DecodeFrequencyMhz { get; init; }
 
     public string? DecodeSondeType { get; init; }

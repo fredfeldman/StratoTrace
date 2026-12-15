@@ -206,6 +206,16 @@
                         Command="{Binding ScanCommand}"
                         ToolTip="Averages the spectrum and looks for 2-FSK sonde signatures" />
 
+                <CheckBox DockPanel.Dock="Top" Margin="0,6,0,0" IsChecked="{Binding WatchForNewSondes}"
+                          Content="_Watch for new sondes"
+                          ToolTip="Looks at the tuned window every 30 seconds and identifies any new signal, so a sonde launched later is found without another click." />
+                <CheckBox DockPanel.Dock="Top" Margin="18,4,0,0" IsChecked="{Binding DecodeNewSondesAutomatically}"
+                          IsEnabled="{Binding WatchForNewSondes}"
+                          Content="Decode them automatically"
+                          ToolTip="Starts a decoder for each new sonde. Decoders started this way stop again after 3 minutes without a frame, or once their sonde has been silent for 15 minutes." />
+                <TextBlock DockPanel.Dock="Top" Margin="0,4,0,0" Style="{StaticResource Hint}" FontSize="11"
+                           TextWrapping="Wrap" Text="{Binding WatchStatus}" />
+
                 <WrapPanel DockPanel.Dock="Top" Margin="0,6,0,0">
                     <TextBox Width="52" Text="{Binding BandStartMhz, StringFormat=F1}"
                              AutomationProperties.Name="Sweep start (MHz)" />

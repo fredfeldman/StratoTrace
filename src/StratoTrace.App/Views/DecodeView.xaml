@@ -193,6 +193,13 @@
                                     </MultiBinding>
                                 </DataGridTextColumn.Binding>
                             </DataGridTextColumn>
+                            <DataGridTextColumn Header="Lost" Binding="{Binding Lost}" Width="55">
+                                <DataGridTextColumn.HeaderStyle>
+                                    <Style TargetType="DataGridColumnHeader">
+                                        <Setter Property="ToolTip" Value="Radio samples this decoder lost over the last minute because the PC fell behind. Lost samples mean missed frames." />
+                                    </Style>
+                                </DataGridTextColumn.HeaderStyle>
+                            </DataGridTextColumn>
                             <DataGridTextColumn Header="Restarts" Binding="{Binding RestartCount}" Width="65" />
                             <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="*" />
                         </DataGrid.Columns>

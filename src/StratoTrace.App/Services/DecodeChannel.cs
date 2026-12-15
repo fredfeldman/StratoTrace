@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
 using StratoTrace.Core;
 using StratoTrace.Decoders;
+using StratoTrace.Sdr;
 
 namespace StratoTrace.App.Services;
 
@@ -49,6 +50,9 @@ public sealed partial class DecodeChannel : ObservableObject, IAsyncDisposable
 
     public DateTimeOffset StartedAt { get; private set; }
 
+    /// <summary>When the last frame was decoded, or null before the first one.</summary>
+    public DateTimeOffset? LastFrameAt => FrameCount > 0 ? _lastFrameAt : null;
+
     [ObservableProperty]
     private string _serialNumber = "-";
 
@@ -78,6 +82,13 @@ public sealed partial class DecodeChannel : ObservableObject, IAsyncDisposable
     /// <summary>The sonde's signal above the noise floor, set by the Radio tab from its spectrum.</summary>
     [ObservableProperty]
     private string _signal = "-";
+
+    /// <summary>
+    /// Share of the radio's samples this channel lost over the last minute because it fell
+    /// behind, usually because the PC is too busy. Lost samples mean missed frames.
+    /// </summary>
+    [ObservableProperty]
+    private string _lost = "-";
 
     public string Label => $"{SondeType} @ {FrequencyMhz:F4} MHz";
 
@@ -120,6 +131,7 @@ public sealed partial class DecodeChannel : ObservableObject, IAsyncDisposable
         }
 
         RestartCount = _pipeline.RestartCount;
+        UpdateLoss();
 
         // A decoder that crashed too often is not restarted; say so instead of "Decoding".
         if (IsRunning && _pipeline.Failure is { } failure)
@@ -167,6 +179,45 @@ public sealed partial class DecodeChannel : ObservableObject, IAsyncDisposable
         else if (Status.StartsWith("Waiting: outside", StringComparison.Ordinal))
         {
             Status = FrameCount > 0 ? "Decoding" : "Waiting for frames";
+        }
+    }
+
+    private readonly Queue<(DateTimeOffset At, IqSubscriberStatistics Statistics)> _lossSamples = new();
+    private bool _lossReported;
+
+    private void UpdateLoss()
+    {
+        if (_feed is not { } feed)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var current = _session.Statistics(feed);
+        _lossSamples.Enqueue((now, current));
+        while (_lossSamples.Count > 1 && now - _lossSamples.Peek().At > RateWindow)
+        {
+            _lossSamples.Dequeue();
+        }
+
+        var (_, oldest) = _lossSamples.Peek();
+        var offered = current.Offered - oldest.Offered;
+        var dropped = current.Dropped - oldest.Dropped;
+        if (offered <= 0 || dropped <= 0)
+        {
+            Lost = "-";
+            return;
+        }
+
+        var share = 100.0 * dropped / offered;
+        Lost = $"{share:F1} %";
+
+        if (!_lossReported && share >= 1)
+        {
+            _lossReported = true;
+            Diagnostic?.Invoke(this,
+                $"[{FrequencyMhz:F3}] Losing {share:F1} % of the radio's samples: the PC can't keep up. " +
+                "Frames will be missed; try fewer decoders or a lower sample rate.");
         }
     }
 

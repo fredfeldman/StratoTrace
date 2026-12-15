@@ -139,9 +139,11 @@ When you change something, **Last frame** shows the effect within seconds; **Fra
 The panel on the right finds sondes for you.
 
 - **Find sondes in window:** averages about two seconds of spectrum across the current window and lists the signals above the noise. Sondes use two-tone frequency-shift keying (FSK), so signals that show a matching pair of tones are listed first.
+- **Watch for new sondes:** looks at the window every 30 seconds while the radio runs and identifies any signal that isn't already being decoded, so a sonde launched later is found without another click. The line below the switches says what it last did. A new sonde is added to the candidate list; a signal that isn't recognised as a sonde is left alone for 5 minutes before it's tried again. The setting is remembered.
+  - **Decode them automatically:** start a decoder for each new sonde instead of only listing it. Decoders started this way stop on their own after 3 minutes without a single frame, once their sonde has been silent for 15 minutes (landed or out of range), or if their decoder keeps crashing; that signal is then left alone for 10 minutes. Decoders you start yourself are never stopped for you.
 - **Band (from – to MHz) and Sweep band:** retune the radio step by step across the band, 400–406 MHz by default, and list everything found. Sweeping interrupts reception, so it's only available while no decoders are running and nothing is being recorded. A recording can't be swept.
 - **Cancel sweep:** stop a sweep part-way through.
-- **Decode all candidates:** identify and decode every candidate inside the current window at once.
+- **Decode all candidates:** identify and decode every candidate inside the current window that isn't already being decoded, one after another, until the decoder limit is reached.
 
 Each candidate in the list has two buttons:
 
@@ -202,6 +204,7 @@ Each running decoder has a row:
 | Rate | Frames per minute over the last minute. About 60 means every frame is getting through. |
 | Alt | The latest altitude. |
 | From station | Azimuth, elevation and distance from your station. |
+| Lost | The share of the radio's samples this decoder lost over the last minute because the PC couldn't keep up. Lost samples mean missed frames: run fewer decoders or a lower sample rate. |
 | Restarts | How often the decoder program has been restarted after stopping unexpectedly. |
 | Status | What the decoder is doing. |
 

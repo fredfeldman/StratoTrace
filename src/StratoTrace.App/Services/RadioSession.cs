@@ -58,6 +58,9 @@ public sealed class RadioSession : IAsyncDisposable
 
     public void Unsubscribe(ChannelReader<IqBlock> reader) => _distributor.Unsubscribe(reader);
 
+    /// <summary>How many blocks a consumer was offered, and how many it lost by falling behind.</summary>
+    public IqSubscriberStatistics Statistics(ChannelReader<IqBlock> reader) => _distributor.Statistics(reader);
+
     public async Task<IRadioDevice> StartAsync(RadioDeviceInfo info, Action<IRadioDevice> configure)
     {
         ArgumentNullException.ThrowIfNull(info);

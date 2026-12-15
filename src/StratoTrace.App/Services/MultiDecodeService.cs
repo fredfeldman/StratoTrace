@@ -339,7 +339,8 @@ public sealed class MultiDecodeService : IAsyncDisposable
         Report(message);
     }
 
-    private void Report(string message)
+    /// <summary>Logs a line and shows it in the Decode tab's diagnostics.</summary>
+    internal void Report(string message)
     {
         _logger.LogInformation("{Message}", message);
         Diagnostic?.Invoke(this, message);

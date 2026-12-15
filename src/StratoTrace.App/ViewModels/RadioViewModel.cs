@@ -27,14 +27,14 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     private readonly SpectrumAnalyzer _analyzer = new(FftSize, WindowFunction.BlackmanHarris);
     private readonly CarrierDetector _detector = new();
     private readonly float[] _spectrumScratch = new float[FftSize];
-    private readonly SpectrumAverager _scanAverager = new(FftSize);
-    private readonly SpectrumAnalyzer _scanAnalyzer = new(FftSize, WindowFunction.BlackmanHarris);
-    private readonly float[] _scanScratch = new float[FftSize];
+    private readonly WindowScan _windowScan = new(FftSize);
+    private readonly WindowScan _watchScan = new(FftSize);
+    private readonly SondeWatchService _watch;
+    private readonly DispatcherTimer _watchTimer;
     private readonly DispatcherTimer _renderTimer;
     private readonly DispatcherTimer _recordingTimer;
     private readonly DispatcherTimer _levelTimer;
 
-    private int _scanFramesRemaining;
     private CancellationTokenSource? _bandScanCts;
 
     private IRadioDevice? _device;
@@ -73,8 +73,10 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         SondeTuningService tuning,
         BandScanService bandScan,
         MultiDecodeService decoders,
+        SondeWatchService watch,
         ILogger<RadioViewModel> logger)
     {
+        _watch = watch;
         _session = session;
         _recorder = recorder;
         _tuning = tuning;
@@ -92,6 +94,12 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             App.Current?.Dispatcher.InvokeAsync(ScanBandCommand.NotifyCanExecuteChanged);
 
         Candidates.CollectionChanged += (_, _) => DecodeAllCandidatesCommand.NotifyCanExecuteChanged();
+
+        // Every so often, look for sondes that have started transmitting since the last look.
+        _watchTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = SondeWatchService.Interval };
+        _watchTimer.Tick += (_, _) => RequestWatchScan();
+        watch.StatusChanged += (_, message) => App.Current?.Dispatcher.InvokeAsync(() => WatchStatus = message);
+        watch.SondeFound += (_, candidate) => App.Current?.Dispatcher.InvokeAsync(() => OfferCandidate(candidate));
 
         SpectrumDb = new double[FftSize];
         Waterfall = new double[WaterfallRows, FftSize];
@@ -351,6 +359,18 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty]
     private double _scanProgress;
 
+    /// <summary>Scan the tuned window in the background for sondes that start transmitting.</summary>
+    [ObservableProperty]
+    private bool _watchForNewSondes;
+
+    /// <summary>Start a decoder for each new sonde the watch finds, rather than only listing it.</summary>
+    [ObservableProperty]
+    private bool _decodeNewSondesAutomatically;
+
+    /// <summary>What the watch last did, shown under its switches.</summary>
+    [ObservableProperty]
+    private string _watchStatus = "Not watching.";
+
     [ObservableProperty]
     private string _hardwareDescription = string.Empty;
 
@@ -466,8 +486,8 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         _renderTimer.Stop();
 
         // A scan still collecting spectra must not finish silently after the next start.
-        _scanFramesRemaining = 0;
-        _scanAverager.Reset();
+        _windowScan.Cancel();
+        _watchScan.Cancel();
         _bandScanCts?.Cancel();
 
         if (IsRecording)
@@ -608,10 +628,8 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand(CanExecute = nameof(CanScanWindow))]
     private void Scan()
     {
-        _scanAverager.Reset();
-
         // About two seconds of spectra, enough to average through fading.
-        _scanFramesRemaining = 40;
+        _windowScan.Request();
 
         Candidates.Clear();
         Status = "Scanning the tuned window...";
@@ -691,21 +709,41 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     private async Task DecodeAllCandidatesAsync()
     {
         var started = 0;
+        var identified = 0;
         string? firstFailure = null;
-        var candidates = Candidates.ToArray();
 
-        // Classification records a few seconds of each signal; do them together off the one stream.
-        var types = await Task.WhenAll(candidates.Select(EnsureClassifiedAsync));
+        // Signals already being decoded need no second look, and sonde-like ones go first in
+        // case the channel limit is reached part way.
+        var candidates = Candidates
+            .Where(candidate => !_decoders.Channels.Any(channel =>
+                Math.Abs((channel.FrequencyMhz * 1e6) - candidate.FrequencyHz) < 5_000))
+            .OrderByDescending(candidate => candidate.IsFskPair)
+            .ThenByDescending(candidate => candidate.SnrDb)
+            .ToArray();
 
-        for (var i = 0; i < candidates.Length; i++)
+        if (candidates.Length == 0)
         {
-            var candidate = candidates[i];
-            var sondeType = types[i];
+            Status = $"Every signal found is already being decoded ({_decoders.Channels.Count} active).";
+            return;
+        }
+
+        // One at a time: identifying a signal filters the whole stream and runs dft_detect, and
+        // doing all of them at once starved the decoders already running.
+        foreach (var candidate in candidates)
+        {
+            if (_decoders.Channels.Count >= _decoders.MaxChannels)
+            {
+                firstFailure ??= $"Channel limit reached ({_decoders.MaxChannels}).";
+                break;
+            }
+
+            var sondeType = await EnsureClassifiedAsync(candidate);
             if (sondeType is null)
             {
                 continue;
             }
 
+            identified++;
             if (await _decoders.StartChannelAsync(sondeType.Value, candidate.FrequencyHz / 1e6) is not null)
             {
                 started++;
@@ -716,10 +754,10 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             }
         }
 
-        var identified = types.Count(type => type is not null);
         Status = started > 0
-            ? $"Started {started} decoder(s); {_decoders.Channels.Count} active"
-            : identified == 0
+            ? $"Started {started} decoder(s); {_decoders.Channels.Count} active" +
+              (firstFailure is null ? string.Empty : $". {firstFailure}")
+            : identified == 0 && firstFailure is null
                 ? $"None of the {candidates.Length} signal(s) was recognised as a sonde. Choose a decoder on the Decode tab to try one anyway."
                 : $"No decoder could be started: {firstFailure ?? "unknown error"}";
     }
@@ -751,19 +789,23 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         return type;
     }
 
-    private void CompleteScan()
+    /// <summary>Finds the carriers in an averaged spectrum of the window, on the IQ thread.</summary>
+    private List<CarrierCandidate>? DetectCarriers(float[] averaged, IqBlock block)
     {
         var device = _device;
-        if (device is null || _scanAverager.Count == 0)
+        return device is null
+            ? null
+            : _detector.Detect(
+                averaged, block.CenterFrequency, block.SampleRate,
+                CarrierDetector.DcExclusionFor(device.Capabilities.SupportsDcOffsetCorrection)).ToList();
+    }
+
+    private void CompleteScan(float[] averaged, IqBlock block)
+    {
+        if (DetectCarriers(averaged, block) is not { } candidates)
         {
             return;
         }
-
-        var averaged = _scanAverager.Average();
-
-        var candidates = _detector.Detect(
-            averaged, device.CenterFrequency, device.SampleRate,
-            CarrierDetector.DcExclusionFor(device.Capabilities.SupportsDcOffsetCorrection)).ToList();
 
         App.Current?.Dispatcher.InvokeAsync(() =>
         {
@@ -778,6 +820,80 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
                 ? "Scan found no signals above the noise floor."
                 : $"Scan found {candidates.Count} signal(s), {pairs} matching an FSK sonde pattern.";
         });
+    }
+
+    private void RequestWatchScan()
+    {
+        // A sweep owns the tuning, and a round still identifying signals has the stream busy.
+        if (!WatchForNewSondes || !IsStreaming || IsScanningBand || _watch.IsBusy || _watchScan.IsActive)
+        {
+            return;
+        }
+
+        _watchScan.Request();
+    }
+
+    private void CompleteWatchScan(float[] averaged, IqBlock block)
+    {
+        if (DetectCarriers(averaged, block) is not { } candidates)
+        {
+            return;
+        }
+
+        App.Current?.Dispatcher.InvokeAsync(() => _watch.ConsiderAsync(candidates));
+    }
+
+    /// <summary>Lists a sonde the watch found but did not decode, so one click decodes it.</summary>
+    private void OfferCandidate(CarrierCandidate candidate)
+    {
+        var existing = Candidates.FirstOrDefault(c => Math.Abs(c.FrequencyHz - candidate.FrequencyHz) < 5_000);
+        if (existing is not null)
+        {
+            Candidates[Candidates.IndexOf(existing)] = candidate;
+        }
+        else
+        {
+            Candidates.Add(candidate);
+        }
+    }
+
+    partial void OnWatchForNewSondesChanged(bool value)
+    {
+        _watch.IsEnabled = value;
+        UpdateWatchTimer();
+    }
+
+    partial void OnDecodeNewSondesAutomaticallyChanged(bool value) => _watch.DecodeAutomatically = value;
+
+    partial void OnIsStreamingChanged(bool value)
+    {
+        if (!value)
+        {
+            _watch.Reset();
+        }
+
+        UpdateWatchTimer();
+    }
+
+    private void UpdateWatchTimer()
+    {
+        if (WatchForNewSondes && IsStreaming)
+        {
+            if (!_watchTimer.IsEnabled)
+            {
+                _watchTimer.Start();
+                WatchStatus = "Watching for sondes: first look in a few seconds.";
+
+                // Look straight away rather than after a whole interval.
+                RequestWatchScan();
+            }
+        }
+        else
+        {
+            _watchTimer.Stop();
+            _watchScan.Cancel();
+            WatchStatus = WatchForNewSondes ? "Watching starts when the radio does." : "Not watching.";
+        }
     }
 
     private bool CanScanBand() =>
@@ -796,7 +912,8 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
-        _scanFramesRemaining = 0;
+        _windowScan.Cancel();
+        _watchScan.Cancel();
         _bandScanCts = new CancellationTokenSource();
         IsScanningBand = true;
         ScanProgress = 0;
@@ -1010,6 +1127,8 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             : settings.CaptureDirectory;
         BandStartMhz = settings.BandStartMhz ?? BandStartMhz;
         BandEndMhz = settings.BandEndMhz ?? BandEndMhz;
+        WatchForNewSondes = settings.WatchForNewSondes ?? WatchForNewSondes;
+        DecodeNewSondesAutomatically = settings.DecodeNewSondesAutomatically ?? DecodeNewSondesAutomatically;
     }
 
     public AppSettings CaptureSettings(AppSettings settings) => settings with
@@ -1025,6 +1144,8 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         CaptureDirectory = CaptureDirectory,
         BandStartMhz = BandStartMhz,
         BandEndMhz = BandEndMhz,
+        WatchForNewSondes = WatchForNewSondes,
+        DecodeNewSondesAutomatically = DecodeNewSondesAutomatically,
         SampleRates = _knownSampleRates,
         SampleRatesDevice = _knownSampleRatesDevice,
     };
@@ -1319,15 +1440,20 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
                     if (block.Length >= FftSize)
                     {
-                        if (_scanFramesRemaining > 0)
-                        {
-                            AddScanSpectra(block.Span);
-                        }
-
                         _analyzer.Process(block.Span[..FftSize], _spectrumScratch);
                         Volatile.Write(ref _spectrumCenterHz, block.CenterFrequency);
                         Volatile.Write(ref _spectrumSampleRate, block.SampleRate);
                         UpdateSpectrum();
+
+                        if (_windowScan.Add(block, _spectrumScratch) is { } scanned)
+                        {
+                            CompleteScan(scanned, block);
+                        }
+
+                        if (_watchScan.Add(block, _spectrumScratch) is { } watched)
+                        {
+                            CompleteWatchScan(watched, block);
+                        }
                     }
                 }
             }
@@ -1362,21 +1488,6 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Adds every spectrum in the block after the first (which <see cref="UpdateSpectrum"/> adds)
-    /// to the scan. A sonde's spectrum over one FFT depends on the few symbols it happens to
-    /// hold, so averaging only one FFT per block left the carrier up to 600 Hz out; using the
-    /// whole block brings it within about 100 Hz.
-    /// </summary>
-    private void AddScanSpectra(ReadOnlySpan<Complex32> samples)
-    {
-        for (var offset = FftSize; offset + FftSize <= samples.Length; offset += FftSize)
-        {
-            _scanAnalyzer.Process(samples.Slice(offset, FftSize), _scanScratch);
-            _scanAverager.Add(_scanScratch);
-        }
-    }
-
     private void UpdateSpectrum()
     {
         // Scroll the waterfall down one row, then write the newest spectrum into the top row.
@@ -1393,16 +1504,6 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         }
 
         _levelSpectrumReady = true;
-
-        if (_scanFramesRemaining > 0)
-        {
-            _scanAverager.Add(_spectrumScratch);
-
-            if (--_scanFramesRemaining == 0)
-            {
-                CompleteScan();
-            }
-        }
 
         _spectrumDirty = true;
     }
@@ -1438,6 +1539,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         }
 
         _levelTimer.Stop();
+        _watchTimer.Stop();
         await StopAsync();
     }
 }

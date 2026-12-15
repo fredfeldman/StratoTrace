@@ -190,6 +190,7 @@ public partial class App : Application
         services.AddSingleton<SondeTuningService>();
         services.AddSingleton<BandScanService>();
         services.AddSingleton<MultiDecodeService>();
+        services.AddSingleton<SondeWatchService>();
         services.AddSingleton<AppSettingsStore>();
         services.AddSingleton(provider => new SondeHubUploader(
             new HttpClient { Timeout = TimeSpan.FromSeconds(20) },
