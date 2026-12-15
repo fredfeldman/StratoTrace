@@ -8,7 +8,7 @@ StratoTrace drives an SDR through SoapySDR and scans the 400–406 MHz band for 
 
 ## Features
 
-- **Radio:** works with HackRF, SDRplay (RSPdx and others), RTL-SDR, BladeRF or Airspy through SoapySDR. It shows a live spectrum and waterfall with the frequency and level under the mouse, and has controls for gain, antenna, frequency correction and bias-T. Radios without DC offset correction (such as the HackRF) get a software DC blocker, so the centre frequency has no spike. You can record IQ or replay a capture.
+- **Radio:** works with HackRF, RTL-SDR or Airspy through SoapySDR, SDRplay radios (RSPdx and others) through SDRconnect or the SDRplay API, and bladeRFs through Nuand's libbladeRF. It shows a live spectrum and waterfall with the frequency and level under the mouse, and has controls for gain, antenna, frequency correction and bias-T. Radios without DC offset correction (such as the HackRF) get a software DC blocker, so the centre frequency has no spike. You can record IQ or replay a capture.
 - **Find sondes:** scans the band, finds carriers, and classifies each one with rs1729's `dft_detect` before decoding it.
 - **Multi-decode:** splits one wideband IQ stream into several narrowband channels. Each channel feeds its own rs1729 decoder, run as a separate process.
 - **Supported sondes:** RS41, RS92, DFM-09/17, M10/M20, iMet-4, iMet-54, Meisei iMS-100/RS-11G, LMS6 and MRZ. RS41s are decoded with soft-decision error repair (`--ecc3`), which recovers about three times as many frames near the limit of reception.

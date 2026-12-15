@@ -36,6 +36,10 @@ public sealed class SoapyRadioDeviceFactory : IRadioDeviceFactory
 
             // SDRplay radios are opened without SoapySDR (see SdrplayRadioDeviceFactory), so they aren't listed twice.
             .Where(device => !(Sdrplay.SdrplayRadioDeviceFactory.HandlesSdrplay && SdrplayService.IsSdrplayDriver(device.Driver)))
+
+            // Likewise bladeRFs, when libbladeRF is installed (see BladeRfRadioDeviceFactory).
+            .Where(device => !(BladeRf.BladeRfRadioDeviceFactory.HandlesBladeRf
+                && string.Equals(device.Driver, BladeRf.BladeRfRadioDeviceFactory.Driver, StringComparison.OrdinalIgnoreCase)))
             .OrderBy(device => Array.IndexOf(PreferredDrivers, device.Driver) is var index && index >= 0
                 ? index
                 : PreferredDrivers.Length)

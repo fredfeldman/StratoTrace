@@ -25,9 +25,17 @@ public sealed partial class DecodeViewModel : ObservableObject, IAsyncDisposable
         DecoderCatalog catalog,
         MultiDecodeService decoders,
         SondeTuningService tuning,
+        SondeAudioService audio,
         ILogger<DecodeViewModel> logger)
     {
         _session = session;
+        _audio = audio;
+        _audio.Volume = Volume / 100;
+        _audio.Ended += (_, reason) => App.Current?.Dispatcher.InvokeAsync(() =>
+        {
+            IsListening = false;
+            ListenStatus = reason;
+        });
         _catalog = catalog;
         _decoders = decoders;
         _tuning = tuning;
@@ -110,6 +118,78 @@ public sealed partial class DecodeViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty]
     private int _frameCount;
 
+    /// <summary>Plays the selected decoder's sonde on the sound device.</summary>
+    [ObservableProperty]
+    private bool _isListening;
+
+    /// <summary>0-100.</summary>
+    [ObservableProperty]
+    private double _volume = 50;
+
+    [ObservableProperty]
+    private bool _isMuted;
+
+    [ObservableProperty]
+    private string _listenStatus = string.Empty;
+
+    private readonly SondeAudioService _audio;
+    private readonly SemaphoreSlim _listenGate = new(1, 1);
+
+    partial void OnIsListeningChanged(bool value) => _ = UpdateListeningAsync();
+
+    partial void OnVolumeChanged(double value) => _audio.Volume = value / 100;
+
+    partial void OnIsMutedChanged(bool value) => _audio.IsMuted = value;
+
+    /// <summary>
+    /// Points the sound at the selected decoder's sonde (or the only one running), follows the
+    /// selection when it changes, and stops when there is nothing to hear.
+    /// </summary>
+    private async Task UpdateListeningAsync()
+    {
+        await _listenGate.WaitAsync();
+        try
+        {
+            if (!IsListening)
+            {
+                await _audio.StopAsync();
+                ListenStatus = string.Empty;
+                return;
+            }
+
+            var target = SelectedChannel is { } selected && _decoders.Channels.Contains(selected)
+                ? selected
+                : _decoders.Channels.FirstOrDefault();
+            if (target is null)
+            {
+                await _audio.StopAsync();
+                ListenStatus = "Start a decoder to hear its sonde.";
+                return;
+            }
+
+            if (_audio.FrequencyMhz == target.FrequencyMhz)
+            {
+                return;
+            }
+
+            try
+            {
+                await _audio.ListenAsync(target.FrequencyMhz);
+                ListenStatus = $"Listening to {target.Label}";
+            }
+            catch (Exception ex) when (ex is InvalidOperationException)
+            {
+                _logger.LogWarning(ex, "Could not listen");
+                ListenStatus = $"Can't listen: {ex.Message}";
+                IsListening = false;
+            }
+        }
+        finally
+        {
+            _listenGate.Release();
+        }
+    }
+
     private bool CanStart() =>
         SondeTypes.Count > 0
         && _catalog.FindExecutable(SelectedSondeType) is not null
@@ -171,6 +251,8 @@ public sealed partial class DecodeViewModel : ObservableObject, IAsyncDisposable
     public void ApplySettings(AppSettings settings)
     {
         FrequencyMhz = settings.DecodeFrequencyMhz ?? FrequencyMhz;
+        Volume = settings.AudioVolume is { } volume ? Math.Clamp(volume, 0, 100) : Volume;
+        IsMuted = settings.AudioMuted ?? IsMuted;
         if (Enum.TryParse<SondeType>(settings.DecodeSondeType, out var type) && SondeTypes.Contains(type))
         {
             SelectedSondeType = type;
@@ -181,6 +263,8 @@ public sealed partial class DecodeViewModel : ObservableObject, IAsyncDisposable
     {
         DecodeFrequencyMhz = FrequencyMhz,
         DecodeSondeType = SelectedSondeType.ToString(),
+        AudioVolume = Volume,
+        AudioMuted = IsMuted,
     };
 
     private readonly HashSet<DecodeChannel> _subscribed = [];
@@ -242,10 +326,21 @@ public sealed partial class DecodeViewModel : ObservableObject, IAsyncDisposable
         StopAllCommand.NotifyCanExecuteChanged();
         StopSelectedCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(ActiveChannelCount));
+
+        // The sonde being heard may have stopped decoding.
+        if (IsListening)
+        {
+            _ = UpdateListeningAsync();
+        }
     }
 
     partial void OnSelectedChannelChanged(DecodeChannel? value)
     {
+        if (IsListening)
+        {
+            _ = UpdateListeningAsync();
+        }
+
         if (value?.Latest is { } frame)
         {
             Latest = frame;

@@ -52,6 +52,11 @@ public sealed record AppSettings
 
     public string? DecodeSondeType { get; init; }
 
+    /// <summary>Volume for listening to a sonde, 0-100.</summary>
+    public double? AudioVolume { get; init; }
+
+    public bool? AudioMuted { get; init; }
+
     public double? ReceiverAltitudeMeters { get; init; }
 
     public bool? SondeHubEnabled { get; init; }

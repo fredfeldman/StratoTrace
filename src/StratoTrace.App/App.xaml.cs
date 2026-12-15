@@ -183,11 +183,13 @@ public partial class App : Application
         // SDRplay radios are opened the way HackRFTools does it (SDRconnect or the SDRplay API), not through SoapySDR.
         services.AddSingleton<SdrplayOptions>();
         services.AddSingleton<IRadioDeviceFactory, SdrplayRadioDeviceFactory>();
+        services.AddSingleton<IRadioDeviceFactory, StratoTrace.Sdr.BladeRf.BladeRfRadioDeviceFactory>();
         services.AddSingleton<IRadioDeviceFactory, SoapyRadioDeviceFactory>();
         services.AddSingleton<RadioDeviceRegistry>();
         services.AddSingleton<IqDistributor>();
         services.AddSingleton<IqRecorder>();
         services.AddSingleton<RadioSession>();
+        services.AddSingleton<SondeAudioService>();
         services.AddSingleton<DecoderCatalog>();
         services.AddSingleton<SondeTrackService>();
         services.AddSingleton<FlightSessionLogger>();
