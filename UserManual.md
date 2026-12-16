@@ -155,7 +155,7 @@ The panel on the right finds sondes for you.
 Each candidate in the list has two buttons:
 
 - **Decode:** identify the sonde type and start a decoder for it, without retuning. Other decoders keep running.
-- **Tune here:** retune the radio so the candidate is in the window, and set up the Decode tab with its frequency and type. On radios with a centre spike, the sonde is placed off-centre, even if you tune before clicking **Start**. Retuning moves the window, so decoders whose sondes fall outside it lose them.
+- **Tune here:** retune the radio so the candidate is in the window, and set up the Decode tab with its frequency and type. The sonde is placed off-centre, away from the spike at the centre of the window, even if you tune before clicking **Start**. Retuning moves the window, so decoders whose sondes fall outside it lose them.
 
 **How identification works.** Before decoding, StratoTrace records a few seconds of the signal and runs it through `dft_detect`, which recognises each type by its sync pattern. If it can't identify the signal, the status line says so; you can still choose a type yourself on the Decode tab.
 
