@@ -70,6 +70,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     // centre spike is only known once the radio's capabilities are.
     private double? _pendingSondeMhz;
     private bool _tuningToSonde;
+    private bool _applyingSettings;
     private volatile bool _spectrumDirty;
 
     public RadioViewModel(
@@ -80,8 +81,10 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         MultiDecodeService decoders,
         SondeWatchService watch,
         SdrplayOptions sdrplay,
+        ListenViewModel listen,
         ILogger<RadioViewModel> logger)
     {
+        Listen = listen;
         _watch = watch;
         _sdrplay = sdrplay;
         _session = session;
@@ -92,9 +95,10 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         _logger = logger;
         _selectedSimulation = SimulationChoices[0];
 
-        // A sonde is only a few kHz wide, so centring the radio on it is valid, except on radios
-        // with a DC spike at the centre: there, park the sonde off to one side.
-        tuning.TuneRequested += (_, e) => TuneToSonde(e.FrequencyMhz);
+        // The tuning frequency is shared with the Decode tab; wherever it is set, keep it in the
+        // radio's window and off the DC spike at the centre.
+        _tuningFrequencyMhz = tuning.TuningMhz;
+        tuning.TuningChanged += (_, mhz) => OnTuningChanged(mhz);
 
         // A band sweep retunes the radio, which would cut every running decoder off its sonde.
         decoders.ChannelsChanged += (_, _) =>
@@ -307,8 +311,120 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     /// <summary>The slider gain is what the radio uses: AGC is off, or the radio has none.</summary>
     public bool IsManualGain => !AutomaticGain || !CanUseAutomaticGain;
 
-    /// <summary>How far to park a sonde from the centre on radios with a DC spike, as a share of the sample rate.</summary>
+    /// <summary>How far to park the tuning frequency from the centre, clear of the DC spike, as a share of the sample rate.</summary>
     private const double DcAvoidanceFraction = 0.2;
+
+    /// <summary>Closer to the centre than this, a signal shares the DC spike, so the radio is recentred.</summary>
+    private const double DcGuardHz = 30_000;
+
+    /// <summary>The tuning frequency may sit this share of the sample rate either side of the centre before the radio is recentred.</summary>
+    private const double UsableWindowFraction = 0.4;
+
+    /// <summary>Listen, volume and mute, shared with the Decode tab.</summary>
+    public ListenViewModel Listen { get; }
+
+    /// <summary>
+    /// The frequency of interest: marked on the spectrum, played by Listen and used by the Decode
+    /// tab. Set here, by clicking the spectrum or waterfall, or with the mouse wheel over them.
+    /// </summary>
+    [ObservableProperty]
+    private double _tuningFrequencyMhz;
+
+    /// <summary>Mouse-wheel step, and what a click on the spectrum snaps to, in kHz.</summary>
+    [ObservableProperty]
+    private double _tuningStepKhz = 10;
+
+    public IReadOnlyList<double> TuningSteps { get; } = [1, 5, 10, 25, 100];
+
+    private bool _followingTuning;
+
+    partial void OnTuningFrequencyMhzChanged(double value)
+    {
+        if (!_followingTuning)
+        {
+            _tuning.SetTuning(value);
+        }
+    }
+
+    /// <summary>Tunes to <paramref name="hertz"/>, snapped to the step: a click on the spectrum or waterfall.</summary>
+    public void TuneTo(double hertz)
+    {
+        var step = TuningStepKhz * 1e3;
+        TuningFrequencyMhz = Math.Round(hertz / step) * step / 1e6;
+    }
+
+    /// <summary>Moves the tuning frequency by whole steps: the mouse wheel.</summary>
+    public void StepTuning(int steps)
+    {
+        var step = TuningStepKhz * 1e3;
+        TuneTo((Math.Round(TuningFrequencyMhz * 1e6 / step) + steps) * step);
+    }
+
+    private void OnTuningChanged(double mhz)
+    {
+        _followingTuning = true;
+        try
+        {
+            TuningFrequencyMhz = mhz;
+        }
+        finally
+        {
+            _followingTuning = false;
+        }
+
+        if (!_applyingSettings)
+        {
+            KeepTuningInView(mhz);
+        }
+    }
+
+    /// <summary>
+    /// Leaves the radio alone while the tuning frequency is in its window and clear of the DC
+    /// spike; otherwise moves the centre below it, so the signal sits off to one side. Decoders
+    /// extract their channels at an offset, so they keep running across the move.
+    /// </summary>
+    private void KeepTuningInView(double tuningMhz)
+    {
+        if (_device is null)
+        {
+            // Not started: centre for it now, and again once the radio's real rate is known.
+            _tuningToSonde = true;
+            try
+            {
+                FrequencyMhz = CenterFor(tuningMhz);
+            }
+            finally
+            {
+                _tuningToSonde = false;
+            }
+
+            _pendingSondeMhz = tuningMhz;
+            return;
+        }
+
+        var offsetHz = (tuningMhz * 1e6) - _device.CenterFrequency;
+        if (Math.Abs(offsetHz) >= DcGuardHz && Math.Abs(offsetHz) <= _device.SampleRate * UsableWindowFraction)
+        {
+            return;
+        }
+
+        if (RetuneBlockedReason is { } blocked)
+        {
+            Status = $"{tuningMhz:F4} MHz is {(Math.Abs(offsetHz) < DcGuardHz ? "on the DC spike" : "outside the window")}, " +
+                     $"and the radio can't move: {blocked}";
+            return;
+        }
+
+        _tuningToSonde = true;
+        try
+        {
+            FrequencyMhz = CenterFor(tuningMhz);
+        }
+        finally
+        {
+            _tuningToSonde = false;
+        }
+    }
 
     /// <summary>Upper bound on that offset, so a wide sample rate does not push the sonde towards the filter edge.</summary>
     private const double MaxDcAvoidanceHz = 250_000;
@@ -693,31 +809,6 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         var sondeType = candidate.SondeType ?? SondeType.Rs41;
         _tuning.RequestTune(candidate.FrequencyHz / 1e6, sondeType);
         Status = $"Tuned to {sondeType} candidate at {candidate.FrequencyHz / 1e6:F4} MHz";
-    }
-
-    /// <summary>
-    /// Tunes the radio for a sonde, from Tune here or Tune to sonde. Before the radio is open
-    /// the offset off a DC spike can't be worked out yet, so it is applied when the radio starts.
-    /// </summary>
-    private void TuneToSonde(double sondeMhz)
-    {
-        if (RetuneBlockedReason is { } blocked)
-        {
-            Status = blocked;
-            return;
-        }
-
-        _tuningToSonde = true;
-        try
-        {
-            FrequencyMhz = CenterFor(sondeMhz);
-        }
-        finally
-        {
-            _tuningToSonde = false;
-        }
-
-        _pendingSondeMhz = _device is null ? sondeMhz : null;
     }
 
     /// <summary>Decodes a candidate in place — no retuning, so other channels keep running.</summary>
@@ -1145,6 +1236,19 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         _preferredDeviceString = settings.DeviceString;
         SelectedAntenna = settings.Antenna ?? SelectedAntenna;
         FrequencyMhz = settings.FrequencyMhz ?? FrequencyMhz;
+        TuningStepKhz = settings.TuningStepKhz is { } step && TuningSteps.Contains(step) ? step : TuningStepKhz;
+
+        // Keep the saved centre: the tuning frequency is only shared here, not acted on.
+        _applyingSettings = true;
+        try
+        {
+            _tuning.SetTuning(settings.TuningFrequencyMhz ?? settings.DecodeFrequencyMhz ?? FrequencyMhz);
+        }
+        finally
+        {
+            _applyingSettings = false;
+        }
+
         if (settings.SampleRates is { Length: > 0 } known && settings.SampleRatesDevice is { } knownDevice)
         {
             _knownSampleRates = known;
@@ -1178,6 +1282,8 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         DeviceString = SelectedDevice?.DeviceString ?? _preferredDeviceString,
         Antenna = SelectedAntenna,
         FrequencyMhz = _liveFrequencyMhz ?? FrequencyMhz,
+        TuningFrequencyMhz = TuningFrequencyMhz,
+        TuningStepKhz = TuningStepKhz,
         SampleRate = _liveSampleRate ?? SampleRate,
         Gain = Gain,
         AutomaticGain = AutomaticGain,
@@ -1283,12 +1389,8 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     /// </summary>
     private double CenterFor(double sondeMhz)
     {
-        if (_device is null || _device.Capabilities.SupportsDcOffsetCorrection)
-        {
-            return sondeMhz;
-        }
-
-        var offsetHz = Math.Min(_device.SampleRate * DcAvoidanceFraction, MaxDcAvoidanceHz);
+        var rate = _device?.SampleRate ?? SampleRate;
+        var offsetHz = Math.Min(rate * DcAvoidanceFraction, MaxDcAvoidanceHz);
         return sondeMhz - offsetHz / 1e6;
     }
 
@@ -1408,18 +1510,15 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         if (_pendingSondeMhz is { } sondeMhz)
         {
             _pendingSondeMhz = null;
-            if (!device.Capabilities.SupportsDcOffsetCorrection)
+            var offsetHz = Math.Min(device.SampleRate * DcAvoidanceFraction, MaxDcAvoidanceHz);
+            _tuningToSonde = true;
+            try
             {
-                var offsetHz = Math.Min(device.SampleRate * DcAvoidanceFraction, MaxDcAvoidanceHz);
-                _tuningToSonde = true;
-                try
-                {
-                    FrequencyMhz = sondeMhz - offsetHz / 1e6;
-                }
-                finally
-                {
-                    _tuningToSonde = false;
-                }
+                FrequencyMhz = sondeMhz - offsetHz / 1e6;
+            }
+            finally
+            {
+                _tuningToSonde = false;
             }
         }
 

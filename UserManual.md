@@ -109,7 +109,10 @@ StratoTrace remembers your radio, frequency, sample rate, antenna, gain, map opt
 
 ### Tuning
 
-- **Frequency (MHz):** the centre of the window the radio receives. Type a value and press Tab or click elsewhere to apply it. You can retune while receiving, except while recording, sweeping the band or replaying a recording; the box is greyed out then, and its tooltip says why. A frequency outside the radio's range is changed to the nearest one it can tune, and the status line says so. If a value can't be read, the box gets a red border and its tooltip says why.
+- **Centre frequency (MHz):** the centre of the window the radio receives, where its DC spike is. Type a value and press Tab or click elsewhere to apply it. You can retune while receiving, except while recording, sweeping the band or replaying a recording; the box is greyed out then, and its tooltip says why. A frequency outside the radio's range is changed to the nearest one it can tune, and the status line says so. If a value can't be read, the box gets a red border and its tooltip says why.
+- **Tune (MHz):** the signal you're interested in, marked with an orange line on the spectrum and waterfall. **Listen** plays it, and it's the Decode tab's **Frequency**, so **Add decoder** decodes it. While it's inside the window and at least 30 kHz from the centre, the radio is left alone. Tune onto the DC spike or outside the window and the centre moves so the signal sits a little above it (a fifth of the sample rate, at most 250 kHz), clear of the spike. Decoders keep running across the move. While recording, sweeping or replaying, the centre can't move, and the status line says so.
+- **Step (kHz):** how far one mouse-wheel notch tunes, and what a click on the spectrum snaps to: 1, 5, 10 (the default), 25 or 100 kHz.
+- **Listen, volume and Mute:** the same controls as on the Decode tab; see [Listen](#listen).
 - **Sample rate:** how wide the window is. At 2 MS/s you see 2 MHz, for example 403.0–405.0 MHz around 404.0. A wider window covers more sondes at once but uses more CPU. Once a radio has been started, only rates it supports are offered, and StratoTrace remembers them, so you can choose one before pressing **Start** next time. Before a radio has ever been started, typical rates are offered; if the radio doesn't support the one you pick, it uses the nearest one it has and the status line says so. The HackRF needs at least 2 MS/s, so lower rates aren't offered for it.
 - **Antenna:** the radio's antenna input, for radios with more than one.
 - **PPM:** frequency correction for the radio's crystal, in parts per million. If sondes consistently appear a little off the frequencies you expect, set this to compensate. Most modern radios need 0.
@@ -120,6 +123,8 @@ StratoTrace remembers your radio, frequency, sample rate, antenna, gain, map opt
 ### Spectrum and waterfall
 
 The upper plot is the **spectrum**: signal strength (dBFS) across the window. The lower plot is the **waterfall**: the same spectrum over time, newest at the top, with brighter colours for stronger signals. The axis along the bottom is in MHz.
+
+**Tuning with the mouse.** Click the spectrum or the waterfall to tune there, snapped to the step. Turn the mouse wheel over either plot to step the tuning frequency up or down. The plots stay fixed on the radio's window; they don't pan or zoom.
 
 **Reading a frequency.** Move the mouse over either plot. A dashed line follows the mouse on both plots, and a label shows the frequency under it. On the spectrum the label also shows the signal level.
 
@@ -184,12 +189,12 @@ The simulated sondes stay on fixed frequencies; retuning moves the window over t
 ### Starting and stopping decoders
 
 - **Sonde type:** the type to decode. Only types whose decoder is installed are listed.
-- **Frequency (MHz):** the sonde's frequency.
-- **Use radio centre:** copy the radio's centre frequency. On a HackRF, or another radio with a centre spike, a sonde is rarely there; see below.
+- **Frequency (MHz):** the sonde's frequency. It's the same as the Radio tab's **Tune**: changing either changes both, and clicking the spectrum sets it.
 - **Add decoder:** start a decoder for this type and frequency, alongside any already running.
 - **Stop selected:** stop the decoder selected in the Active decoders list.
 - **Stop all:** stop every decoder.
-- **Listen:** plays the selected decoder's sonde on your sound device: the radiosonde buzz, handy for checking by ear that a signal is really a sonde. Pick another decoder in the Active decoders list to hear that one instead; with none selected, the first one is played. The slider next to it sets the **volume**, and **Mute** silences it without stopping. Volume and mute are remembered. Listening reads the radio on its own, so it never slows a decoder down; if the computer can't keep up, the sound breaks up first. It stops when the radio stops.
+<a id="listen"></a>
+- **Listen:** plays the tuning frequency on your sound device: the radiosonde buzz, handy for checking by ear that a signal is really a sonde. Clicking a decoder in the Active decoders list tunes to its sonde, so you hear that one; clicking the Radio tab's spectrum tunes anywhere else. The slider next to it sets the **volume**, and **Mute** silences it without stopping. Volume and mute are remembered, and the same controls are on the Radio tab. Listening reads the radio on its own, so it never slows a decoder down; if the computer can't keep up, the sound breaks up first. It stops when the radio stops.
 
 **Decoding on the centre spike.** On a radio without DC offset correction, such as the HackRF, the exact centre frequency carries the radio's own spike, which can hide a sonde completely. If you start a decoder within 10 kHz of the centre on such a radio, the decoder still starts, but the status line, **Decoder output** and the decoder's Status column warn you. If nothing decodes, retune so the sonde is at least 50 kHz off-centre; **Tune here** on the Radio tab does this for you.
 

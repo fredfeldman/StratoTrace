@@ -25,25 +25,33 @@ public sealed partial class DecodeViewModel : ObservableObject, IAsyncDisposable
         DecoderCatalog catalog,
         MultiDecodeService decoders,
         SondeTuningService tuning,
-        SondeAudioService audio,
+        ListenViewModel listen,
         ILogger<DecodeViewModel> logger)
     {
         _session = session;
-        _audio = audio;
-        _audio.Volume = Volume / 100;
-        _audio.Ended += (_, reason) => App.Current?.Dispatcher.InvokeAsync(() =>
-        {
-            IsListening = false;
-            ListenStatus = reason;
-        });
+        Listen = listen;
         _catalog = catalog;
         _decoders = decoders;
         _tuning = tuning;
         _logger = logger;
 
+        // The frequency box is the shared tuning frequency, also set from the Radio tab's spectrum.
+        _frequencyMhz = tuning.TuningMhz;
+        _tuning.TuningChanged += (_, mhz) =>
+        {
+            _followingTuning = true;
+            try
+            {
+                FrequencyMhz = mhz;
+            }
+            finally
+            {
+                _followingTuning = false;
+            }
+        };
+
         _tuning.TuneRequested += (_, e) =>
         {
-            FrequencyMhz = e.FrequencyMhz;
             if (SondeTypes.Contains(e.SondeType))
             {
                 SelectedSondeType = e.SondeType;
@@ -118,75 +126,16 @@ public sealed partial class DecodeViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty]
     private int _frameCount;
 
-    /// <summary>Plays the selected decoder's sonde on the sound device.</summary>
-    [ObservableProperty]
-    private bool _isListening;
+    /// <summary>Listen, volume and mute, shared with the Radio tab.</summary>
+    public ListenViewModel Listen { get; }
 
-    /// <summary>0-100.</summary>
-    [ObservableProperty]
-    private double _volume = 50;
+    private bool _followingTuning;
 
-    [ObservableProperty]
-    private bool _isMuted;
-
-    [ObservableProperty]
-    private string _listenStatus = string.Empty;
-
-    private readonly SondeAudioService _audio;
-    private readonly SemaphoreSlim _listenGate = new(1, 1);
-
-    partial void OnIsListeningChanged(bool value) => _ = UpdateListeningAsync();
-
-    partial void OnVolumeChanged(double value) => _audio.Volume = value / 100;
-
-    partial void OnIsMutedChanged(bool value) => _audio.IsMuted = value;
-
-    /// <summary>
-    /// Points the sound at the selected decoder's sonde (or the only one running), follows the
-    /// selection when it changes, and stops when there is nothing to hear.
-    /// </summary>
-    private async Task UpdateListeningAsync()
+    partial void OnFrequencyMhzChanged(double value)
     {
-        await _listenGate.WaitAsync();
-        try
+        if (!_followingTuning)
         {
-            if (!IsListening)
-            {
-                await _audio.StopAsync();
-                ListenStatus = string.Empty;
-                return;
-            }
-
-            var target = SelectedChannel is { } selected && _decoders.Channels.Contains(selected)
-                ? selected
-                : _decoders.Channels.FirstOrDefault();
-            if (target is null)
-            {
-                await _audio.StopAsync();
-                ListenStatus = "Start a decoder to hear its sonde.";
-                return;
-            }
-
-            if (_audio.FrequencyMhz == target.FrequencyMhz)
-            {
-                return;
-            }
-
-            try
-            {
-                await _audio.ListenAsync(target.FrequencyMhz);
-                ListenStatus = $"Listening to {target.Label}";
-            }
-            catch (Exception ex) when (ex is InvalidOperationException)
-            {
-                _logger.LogWarning(ex, "Could not listen");
-                ListenStatus = $"Can't listen: {ex.Message}";
-                IsListening = false;
-            }
-        }
-        finally
-        {
-            _listenGate.Release();
+            _tuning.SetTuning(value);
         }
     }
 
@@ -238,34 +187,21 @@ public sealed partial class DecodeViewModel : ObservableObject, IAsyncDisposable
         Status = FrameCount > 0 ? $"Stopped after {FrameCount} frame(s)" : "Stopped";
     }
 
-    /// <summary>Copies the frequency the Radio tab is tuned to.</summary>
-    [RelayCommand]
-    private void UseRadioFrequency()
-    {
-        if (_session.Device is not null)
-        {
-            FrequencyMhz = _session.CenterFrequency / 1e6;
-        }
-    }
-
     public void ApplySettings(AppSettings settings)
     {
-        FrequencyMhz = settings.DecodeFrequencyMhz ?? FrequencyMhz;
-        Volume = settings.AudioVolume is { } volume ? Math.Clamp(volume, 0, 100) : Volume;
-        IsMuted = settings.AudioMuted ?? IsMuted;
+        // The frequency comes from the Radio tab's saved tuning frequency.
+        Listen.ApplySettings(settings);
         if (Enum.TryParse<SondeType>(settings.DecodeSondeType, out var type) && SondeTypes.Contains(type))
         {
             SelectedSondeType = type;
         }
     }
 
-    public AppSettings CaptureSettings(AppSettings settings) => settings with
+    public AppSettings CaptureSettings(AppSettings settings) => Listen.CaptureSettings(settings with
     {
         DecodeFrequencyMhz = FrequencyMhz,
         DecodeSondeType = SelectedSondeType.ToString(),
-        AudioVolume = Volume,
-        AudioMuted = IsMuted,
-    };
+    });
 
     private readonly HashSet<DecodeChannel> _subscribed = [];
 
@@ -326,19 +262,14 @@ public sealed partial class DecodeViewModel : ObservableObject, IAsyncDisposable
         StopAllCommand.NotifyCanExecuteChanged();
         StopSelectedCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(ActiveChannelCount));
-
-        // The sonde being heard may have stopped decoding.
-        if (IsListening)
-        {
-            _ = UpdateListeningAsync();
-        }
     }
 
     partial void OnSelectedChannelChanged(DecodeChannel? value)
     {
-        if (IsListening)
+        // Picking a decoder tunes to its sonde, so Listen plays it and the spectrum marks it.
+        if (value is not null)
         {
-            _ = UpdateListeningAsync();
+            FrequencyMhz = value.FrequencyMhz;
         }
 
         if (value?.Latest is { } frame)

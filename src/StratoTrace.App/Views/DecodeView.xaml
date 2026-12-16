@@ -30,21 +30,19 @@
 
             <Label Content="_Frequency (MHz)" Margin="12,0,0,0" Target="{Binding ElementName=DecodeFrequencyBox}" />
             <TextBox x:Name="DecodeFrequencyBox" Width="100" Text="{Binding FrequencyMhz, UpdateSourceTrigger=LostFocus, StringFormat=F4}" />
-            <Button Content="Use radio _centre" Margin="6,0,0,0" Padding="8,2"
-                    Command="{Binding UseRadioFrequencyCommand}" />
 
             <Button Content="_Add decoder" Margin="12,0,0,0" Padding="14,2" Command="{Binding StartCommand}"
                     ToolTip="Starts another decoder alongside any already running." />
             <Button Content="Stop _selected" Margin="6,0,0,0" Padding="10,2" Command="{Binding StopSelectedCommand}" />
             <Button Content="Stop a_ll" Margin="6,0,0,0" Padding="10,2" Command="{Binding StopAllCommand}" />
 
-            <CheckBox Content="Liste_n" Margin="18,0,0,0" VerticalAlignment="Center" IsChecked="{Binding IsListening}"
-                      ToolTip="Plays the selected decoder's sonde on your sound device: the radiosonde buzz. Pick another decoder in the list to hear that one." />
+            <CheckBox Content="Liste_n" Margin="18,0,0,0" VerticalAlignment="Center" IsChecked="{Binding Listen.IsListening}"
+                      ToolTip="Plays the tuning frequency on your sound device: the radiosonde buzz. Pick a decoder in the list, or click the Radio tab's spectrum, to hear another." />
             <Slider Width="110" Margin="8,0,0,0" Minimum="0" Maximum="100" VerticalAlignment="Center"
-                    Value="{Binding Volume}" SmallChange="5" LargeChange="10"
+                    Value="{Binding Listen.Volume}" SmallChange="5" LargeChange="10"
                     AutomationProperties.Name="Volume" ToolTip="Volume" />
-            <CheckBox Content="_Mute" Margin="8,0,0,0" VerticalAlignment="Center" IsChecked="{Binding IsMuted}" />
-            <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource Hint}" Text="{Binding ListenStatus}" />
+            <CheckBox Content="_Mute" Margin="8,0,0,0" VerticalAlignment="Center" IsChecked="{Binding Listen.IsMuted}" />
+            <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource Hint}" Text="{Binding Listen.Status}" />
         </WrapPanel>
 
         <TextBlock DockPanel.Dock="Bottom" Margin="0,6,0,0" Style="{StaticResource Hint}"

@@ -21,6 +21,7 @@ public sealed class SondeAudioService : IAsyncDisposable
     private CancellationTokenSource? _cts;
     private Task? _loop;
     private volatile float _volume = 0.5f;
+    private double _frequencyHz;
     private volatile bool _muted;
 
     public SondeAudioService(RadioSession session, ILogger<SondeAudioService> logger)
@@ -34,6 +35,18 @@ public sealed class SondeAudioService : IAsyncDisposable
 
     /// <summary>The frequency being listened to, in MHz, or null.</summary>
     public double? FrequencyMhz { get; private set; }
+
+    /// <summary>Moves what is heard to <paramref name="frequencyMhz"/> without reopening the sound device.</summary>
+    public void SetFrequency(double frequencyMhz)
+    {
+        if (FrequencyMhz is null)
+        {
+            return;
+        }
+
+        FrequencyMhz = frequencyMhz;
+        Volatile.Write(ref _frequencyHz, frequencyMhz * 1e6);
+    }
 
     /// <summary>0 (silent) to 1 (full).</summary>
     public double Volume
@@ -63,8 +76,9 @@ public sealed class SondeAudioService : IAsyncDisposable
         var cts = new CancellationTokenSource();
         _cts = cts;
         FrequencyMhz = frequencyMhz;
+        Volatile.Write(ref _frequencyHz, frequencyMhz * 1e6);
         _logger.LogInformation("Listening to {Frequency:F4} MHz", frequencyMhz);
-        _loop = Task.Run(() => RunAsync(feed, player, frequencyMhz * 1e6, cts.Token), CancellationToken.None);
+        _loop = Task.Run(() => RunAsync(feed, player, cts.Token), CancellationToken.None);
     }
 
     public async Task StopAsync()
@@ -86,13 +100,14 @@ public sealed class SondeAudioService : IAsyncDisposable
         cts.Dispose();
     }
 
-    private async Task RunAsync(ChannelReader<IqBlock> feed, WaveOutPlayer player, double frequencyHz, CancellationToken cancellationToken)
+    private async Task RunAsync(ChannelReader<IqBlock> feed, WaveOutPlayer player, CancellationToken cancellationToken)
     {
         ChannelExtractor? extractor = null;
         FmDemodulator? demodulator = null;
         LinearResampler? resampler = null;
         double extractorCenter = double.NaN;
         double extractorRate = double.NaN;
+        double extractorFrequency = double.NaN;
         Complex32[] channel = [];
         float[] audio = [];
         float[] output = [];
@@ -105,6 +120,7 @@ public sealed class SondeAudioService : IAsyncDisposable
             {
                 using (block)
                 {
+                    var frequencyHz = Volatile.Read(ref _frequencyHz);
                     var offset = frequencyHz - block.CenterFrequency;
                     if (Math.Abs(offset) > block.SampleRate / 2)
                     {
@@ -112,13 +128,15 @@ public sealed class SondeAudioService : IAsyncDisposable
                         continue;
                     }
 
-                    if (extractor is null || block.CenterFrequency != extractorCenter || block.SampleRate != extractorRate)
+                    if (extractor is null || block.CenterFrequency != extractorCenter
+                        || block.SampleRate != extractorRate || frequencyHz != extractorFrequency)
                     {
                         extractor = new ChannelExtractor(block.SampleRate, offset, Math.Min(WaveOutPlayer.SampleRate, block.SampleRate));
                         demodulator = new FmDemodulator(extractor.OutputSampleRate, DeviationHz);
                         resampler = new LinearResampler(extractor.OutputSampleRate, WaveOutPlayer.SampleRate);
                         extractorCenter = block.CenterFrequency;
                         extractorRate = block.SampleRate;
+                        extractorFrequency = frequencyHz;
                     }
 
                     var needed = extractor.MaxOutputFor(block.Length);

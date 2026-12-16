@@ -51,7 +51,8 @@
         </WrapPanel>
 
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-            <Label Content="_Frequency (MHz)" Target="{Binding ElementName=RadioFrequencyBox}" />
+            <Label Content="Centre _frequency (MHz)" Target="{Binding ElementName=RadioFrequencyBox}"
+                   ToolTip="Where the radio itself is tuned: the middle of the spectrum, where its DC spike is." />
             <TextBox x:Name="RadioFrequencyBox" Width="100" Text="{Binding FrequencyMhz, UpdateSourceTrigger=LostFocus, StringFormat=F4}"
                      IsEnabled="{Binding CanRetune}" ToolTipService.ShowOnDisabled="True">
                 <TextBox.Style>
@@ -64,6 +65,16 @@
                     </Style>
                 </TextBox.Style>
             </TextBox>
+
+            <Label Content="T_une (MHz)" Margin="12,0,0,0" Target="{Binding ElementName=TuningFrequencyBox}"
+                   ToolTip="The signal of interest, marked in orange on the spectrum. Listen plays it and the Decode tab decodes it. The centre moves to keep it in the window and off the DC spike." />
+            <TextBox x:Name="TuningFrequencyBox" Width="100"
+                     Text="{Binding TuningFrequencyMhz, UpdateSourceTrigger=LostFocus, StringFormat=F4}"
+                     ToolTip="Click the spectrum or waterfall to tune; the mouse wheel over them steps up and down." />
+            <Label Content="Step (k_Hz)" Margin="8,0,0,0" Target="{Binding ElementName=TuningStepBox}" />
+            <ComboBox x:Name="TuningStepBox" Width="80" ItemsSource="{Binding TuningSteps}" SelectedItem="{Binding TuningStepKhz}"
+                      ItemStringFormat="{}{0:0}"
+                      ToolTip="How far one mouse-wheel notch tunes, and what a click on the spectrum snaps to." />
 
             <Label Content="Sampl_e rate" Margin="12,0,0,0" Target="{Binding ElementName=SampleRateBox}" />
             <ComboBox x:Name="SampleRateBox" Width="120"
@@ -98,6 +109,14 @@
             <CheckBox Content="_Bias-T" VerticalAlignment="Center" Margin="12,0,0,0" IsChecked="{Binding BiasTee}"
                       IsEnabled="{Binding CanUseBiasTee}" ToolTip="{Binding BiasTeeToolTip}"
                       ToolTipService.ShowOnDisabled="True" />
+
+            <CheckBox Content="_Listen" Margin="24,0,0,0" VerticalAlignment="Center" IsChecked="{Binding Listen.IsListening}"
+                      ToolTip="Plays the tuning frequency on your sound device: the radiosonde buzz." />
+            <Slider Width="110" Margin="8,0,0,0" Minimum="0" Maximum="100" VerticalAlignment="Center"
+                    Value="{Binding Listen.Volume}" SmallChange="5" LargeChange="10"
+                    AutomationProperties.Name="Volume" ToolTip="Volume" />
+            <CheckBox Content="Mute" Margin="8,0,0,0" VerticalAlignment="Center" IsChecked="{Binding Listen.IsMuted}" />
+            <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource Hint}" Text="{Binding Listen.Status}" />
         </WrapPanel>
 
         <!-- IQ capture -->

@@ -15,6 +15,8 @@ public partial class RadioView : UserControl
     private Heatmap? _waterfallHeatmap;
     private VerticalLine? _spectrumCursor;
     private VerticalLine? _waterfallCursor;
+    private VerticalLine? _spectrumTuning;
+    private VerticalLine? _waterfallTuning;
     private readonly List<Text> _markerLabels = [];
     private IReadOnlyList<SignalMarker>? _labelledMarkers;
 
@@ -29,6 +31,15 @@ public partial class RadioView : UserControl
         WaterfallPlot.MouseMove += (_, e) => ShowCursor(WaterfallPlot, e, withLevel: false);
         SpectrumPlot.MouseLeave += (_, _) => HideCursor();
         WaterfallPlot.MouseLeave += (_, _) => HideCursor();
+
+        // The plots are a fixed view of the radio's window: a click tunes and the wheel steps,
+        // instead of ScottPlot's own pan and zoom.
+        SpectrumPlot.UserInputProcessor.Disable();
+        WaterfallPlot.UserInputProcessor.Disable();
+        SpectrumPlot.PreviewMouseLeftButtonDown += (_, e) => TuneAtMouse(SpectrumPlot, e);
+        WaterfallPlot.PreviewMouseLeftButtonDown += (_, e) => TuneAtMouse(WaterfallPlot, e);
+        SpectrumPlot.PreviewMouseWheel += OnPlotMouseWheel;
+        WaterfallPlot.PreviewMouseWheel += OnPlotMouseWheel;
         DataContextChanged += OnDataContextChanged;
         Unloaded += OnUnloaded;
         Loaded += OnLoaded;
@@ -45,6 +56,8 @@ public partial class RadioView : UserControl
 
         _viewModel.SpectrumUpdated -= OnSpectrumUpdated;
         _viewModel.SpectrumUpdated += OnSpectrumUpdated;
+        _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         OnSpectrumUpdated(this, EventArgs.Empty);
     }
 
@@ -53,6 +66,7 @@ public partial class RadioView : UserControl
         if (_viewModel is not null)
         {
             _viewModel.SpectrumUpdated -= OnSpectrumUpdated;
+            _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         }
 
         _viewModel = e.NewValue as RadioViewModel;
@@ -63,6 +77,7 @@ public partial class RadioView : UserControl
 
         BuildPlots(_viewModel);
         _viewModel.SpectrumUpdated += OnSpectrumUpdated;
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
 
         if (_viewModel.Devices.Count == 0)
         {
@@ -97,6 +112,7 @@ public partial class RadioView : UserControl
         SpectrumPlot.Plot.Layout.Fixed(new PixelPadding(left: PlotLeftPadding, right: PlotRightPadding, bottom: 44, top: 8));
         _labelledCenterHz = double.NaN;
         _spectrumCursor = AddCursorLine(SpectrumPlot.Plot);
+        _spectrumTuning = AddTuningLine(SpectrumPlot.Plot);
         SpectrumPlot.Refresh();
 
         WaterfallPlot.Plot.Clear();
@@ -109,7 +125,96 @@ public partial class RadioView : UserControl
         WaterfallPlot.Plot.HideGrid();
         WaterfallPlot.Plot.Layout.Fixed(new PixelPadding(left: PlotLeftPadding, right: PlotRightPadding, bottom: 0, top: 0));
         _waterfallCursor = AddCursorLine(WaterfallPlot.Plot);
+        _waterfallTuning = AddTuningLine(WaterfallPlot.Plot);
         WaterfallPlot.Refresh();
+    }
+
+    private static VerticalLine AddTuningLine(Plot plot)
+    {
+        var line = plot.Add.VerticalLine(0);
+        line.Color = Colors.Orange;
+        line.LineWidth = 2;
+        line.IsVisible = false;
+        return line;
+    }
+
+    /// <summary>The spectrum bin <paramref name="hertz"/> falls in, or null with no spectrum yet.</summary>
+    private double? BinOf(double hertz)
+    {
+        var rate = _viewModel?.SpectrumSampleRate ?? 0;
+        if (rate <= 0)
+        {
+            return null;
+        }
+
+        var bins = _viewModel!.SpectrumDb.Length;
+        return ((hertz - _viewModel.SpectrumCenterHz) * bins / rate) + (bins / 2.0);
+    }
+
+    /// <summary>The frequency under the mouse, or null off the plotted window.</summary>
+    private double? FrequencyAt(ScottPlot.WPF.WpfPlot plot, MouseEventArgs e)
+    {
+        var rate = _viewModel?.SpectrumSampleRate ?? 0;
+        if (rate <= 0)
+        {
+            return null;
+        }
+
+        var bins = _viewModel!.SpectrumDb.Length;
+        var bin = plot.Plot.GetCoordinates(plot.GetPlotPixelPosition(e)).X;
+        return bin < -0.5 || bin > bins - 0.5
+            ? null
+            : _viewModel.SpectrumCenterHz + ((bin - (bins / 2.0)) * rate / bins);
+    }
+
+    private void TuneAtMouse(ScottPlot.WPF.WpfPlot plot, MouseButtonEventArgs e)
+    {
+        if (_viewModel is not null && FrequencyAt(plot, e) is { } hertz)
+        {
+            _viewModel.TuneTo(hertz);
+            e.Handled = true;
+        }
+    }
+
+    private void OnPlotMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (_viewModel is null || _viewModel.SpectrumSampleRate <= 0)
+        {
+            return;
+        }
+
+        _viewModel.StepTuning(e.Delta > 0 ? 1 : -1);
+        e.Handled = true;
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(RadioViewModel.TuningFrequencyMhz))
+        {
+            UpdateTuningLine();
+            SpectrumPlot.Refresh();
+            WaterfallPlot.Refresh();
+        }
+    }
+
+    /// <summary>Marks the tuning frequency on both plots, while it is in the window.</summary>
+    private void UpdateTuningLine()
+    {
+        if (_viewModel is null || _spectrumTuning is null || _waterfallTuning is null)
+        {
+            return;
+        }
+
+        var bins = _viewModel.SpectrumDb.Length;
+        var bin = BinOf(_viewModel.TuningFrequencyMhz * 1e6);
+        var visible = bin is { } b && b >= -0.5 && b <= bins - 0.5;
+        _spectrumTuning.IsVisible = visible;
+        _waterfallTuning.IsVisible = visible;
+        if (visible)
+        {
+            _spectrumTuning.X = bin!.Value;
+            _waterfallTuning.X = bin.Value;
+        }
     }
 
     private static VerticalLine AddCursorLine(Plot plot)
@@ -262,6 +367,7 @@ public partial class RadioView : UserControl
     private void OnSpectrumUpdated(object? sender, EventArgs e)
     {
         UpdateFrequencyAxis();
+        UpdateTuningLine();
 
         // Signal and Heatmap hold the view model's arrays by reference, so only a redraw is needed.
         _waterfallHeatmap?.Update();
@@ -275,6 +381,7 @@ public partial class RadioView : UserControl
         if (_viewModel is not null)
         {
             _viewModel.SpectrumUpdated -= OnSpectrumUpdated;
+            _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         }
     }
 }

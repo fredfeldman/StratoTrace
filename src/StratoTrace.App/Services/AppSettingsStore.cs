@@ -18,6 +18,12 @@ public sealed record AppSettings
 
     public double? FrequencyMhz { get; init; }
 
+    /// <summary>The frequency of interest; the radio's centre is kept off to one side of it.</summary>
+    public double? TuningFrequencyMhz { get; init; }
+
+    /// <summary>Mouse-wheel tuning step, kHz.</summary>
+    public double? TuningStepKhz { get; init; }
+
     public double? SampleRate { get; init; }
 
     /// <summary>The sample rates the radio in <see cref="SampleRatesDevice"/> offered when last opened.</summary>

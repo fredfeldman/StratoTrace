@@ -229,6 +229,7 @@ public partial class App : Application
             new HttpClient(),
             provider.GetRequiredService<ILogger<SondeHubImporter>>()));
 
+        services.AddSingleton<ListenViewModel>();
         services.AddSingleton<RadioViewModel>();
         services.AddSingleton<DecodeViewModel>();
         services.AddSingleton<MapViewModel>();
