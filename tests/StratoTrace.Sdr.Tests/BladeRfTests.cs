@@ -31,4 +31,19 @@ public class BladeRfTests
         Assert.Null(info.Serial);
         Assert.Equal("driver=bladerf", info.DeviceString);
     }
+
+    [Theory]
+    [InlineData("bladeRF 2.0", new[] { "RX1", "RX2" })]
+    [InlineData("bladeRF", new[] { "RX" })]
+    public void Antennas_are_known_before_the_radio_is_opened(string product, string[] antennas) =>
+        Assert.Equal(antennas, BladeRfRadioDeviceFactory.Describe(product, "f12ce103").Antennas);
+
+    [Theory]
+    [InlineData("rtlsdr", new[] { "RX" })]
+    [InlineData("hackrf", new[] { "TX/RX" })]
+    [InlineData("airspy", new[] { "RX" })]
+    [InlineData("airspyhf", new[] { "RX" })]
+    [InlineData("lime", new string[0])]
+    public void Soapy_radios_with_one_fixed_port_list_it_before_opening(string driver, string[] antennas) =>
+        Assert.Equal(antennas, SoapyRadioDeviceFactory.AntennasOf(driver));
 }

@@ -84,6 +84,18 @@ public sealed class SoapyRadioDeviceFactory : IRadioDeviceFactory
             Serial = serial,
             DeviceString = SoapyMarshal.ToDeviceString(args),
             Arguments = args,
+            Antennas = AntennasOf(driver),
         };
     }
+
+    /// <summary>
+    /// The receive ports of radios whose SoapySDR module always lists the same one, so they can be
+    /// offered before the radio is opened. Others are only known once it is.
+    /// </summary>
+    internal static IReadOnlyList<string> AntennasOf(string driver) => driver.ToLowerInvariant() switch
+    {
+        "rtlsdr" or "airspy" or "airspyhf" => ["RX"],
+        "hackrf" => ["TX/RX"],
+        _ => [],
+    };
 }

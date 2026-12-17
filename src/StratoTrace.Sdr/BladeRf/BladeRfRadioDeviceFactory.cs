@@ -61,6 +61,9 @@ public sealed class BladeRfRadioDeviceFactory(ILogger<BladeRfRadioDeviceFactory>
             Arguments = serial.Length > 0
                 ? new Dictionary<string, string> { ["driver"] = Driver, ["serial"] = serial }
                 : new Dictionary<string, string> { ["driver"] = Driver },
+
+            // The 2.0 micro reports itself as "bladeRF 2.0" and has RX1 and RX2; the x40/x115 has one RX port.
+            Antennas = name.Contains("2.0", StringComparison.Ordinal) ? ["RX1", "RX2"] : ["RX"],
         };
     }
 }

@@ -11,7 +11,7 @@ namespace StratoTrace.Sdr.BladeRf;
 /// A bladeRF (x40/x115 or 2.0 micro) through libbladeRF's synchronous interface, ported from
 /// HackRFTools. A reader thread pulls 16-bit samples (12 bits used, ±2048 full scale). Gain is the
 /// library's overall RX gain in dB; automatic gain is the board's own (the FPGA AGC on the
-/// x40/x115, the AD9361's on the 2.0 micro). Receive only, on RX1.
+/// x40/x115, the AD9361's on the 2.0 micro). Receive only, on RX1, or RX2 on the 2.0 micro.
 /// </summary>
 internal sealed unsafe class BladeRfRadioDevice : IRadioDevice
 {
@@ -34,6 +34,10 @@ internal sealed unsafe class BladeRfRadioDevice : IRadioDevice
     private int _gain = 30;
     private bool _agc;
     private bool _biasTee;
+
+    // BLADERF_CHANNEL_RX(0) for RX1, BLADERF_CHANNEL_RX(1) for RX2.
+    private int _channel = BladeRfApi.Rx0;
+    private long _sampleIndex;
 
     public BladeRfRadioDevice(RadioDeviceInfo info, string serial, ILogger? logger)
     {
@@ -69,7 +73,7 @@ internal sealed unsafe class BladeRfRadioDevice : IRadioDevice
         var micro = Board == "bladerf2";
         var frequencies = BladeRfApi.GetRange(BladeRfApi.GetFrequencyRange, _device, micro ? 47e6 : 237.5e6, micro ? 6e9 : 3.8e9);
         var gains = BladeRfApi.GetRange(BladeRfApi.GetGainRange, _device, 0, 60);
-        BladeRfApi.SetGainMode(_device, BladeRfApi.Rx0, BladeRfApi.GainManual);
+        BladeRfApi.SetGainMode(_device, _channel, BladeRfApi.GainManual);
 
         Capabilities = new RadioDeviceCapabilities
         {
@@ -79,6 +83,9 @@ internal sealed unsafe class BladeRfRadioDevice : IRadioDevice
             GainElements = [new GainElement("RX", new ValueRange(gains.Minimum, gains.Maximum, 1))],
             OverallGainRange = new ValueRange(gains.Minimum, gains.Maximum, 1),
             SupportsAutomaticGain = true,
+
+            // RX1 and RX2 on the 2.0 micro, one RX port on the x40/x115.
+            Antennas = micro ? ["RX1", "RX2"] : ["RX"],
         };
     }
 
@@ -108,7 +115,7 @@ internal sealed unsafe class BladeRfRadioDevice : IRadioDevice
                 $"The {BladeRfApi.ModelName(Board)} tunes {range.Minimum / 1e6:0.#} to {range.Maximum / 1e6:0} MHz.");
         }
 
-        BladeRfApi.Check(BladeRfApi.SetFrequency(Device, BladeRfApi.Rx0, (ulong)Math.Round(hertz)), "bladerf_set_frequency");
+        BladeRfApi.Check(BladeRfApi.SetFrequency(Device, _channel, (ulong)Math.Round(hertz)), "bladerf_set_frequency");
         _frequency = hertz;
     }
 
@@ -116,7 +123,7 @@ internal sealed unsafe class BladeRfRadioDevice : IRadioDevice
     {
         uint actual;
         BladeRfApi.Check(
-            BladeRfApi.SetSampleRate(Device, BladeRfApi.Rx0, (uint)Math.Round(samplesPerSecond), &actual),
+            BladeRfApi.SetSampleRate(Device, _channel, (uint)Math.Round(samplesPerSecond), &actual),
             "bladerf_set_sample_rate");
         _rate = actual;
 
@@ -124,12 +131,47 @@ internal sealed unsafe class BladeRfRadioDevice : IRadioDevice
         var range = BladeRfApi.GetRange(BladeRfApi.GetBandwidthRange, Device, 1.5e6, 28e6);
         var bandwidth = (uint)Math.Clamp(actual * 0.8, range.Minimum, range.Maximum);
         uint set;
-        BladeRfApi.Check(BladeRfApi.SetBandwidth(Device, BladeRfApi.Rx0, bandwidth, &set), "bladerf_set_bandwidth");
+        BladeRfApi.Check(BladeRfApi.SetBandwidth(Device, _channel, bandwidth, &set), "bladerf_set_bandwidth");
     }
 
+    /// <summary>
+    /// Receive from RX1 or RX2 (2.0 micro). The stream moves to the other channel: it stops, the
+    /// rate, frequency, gain, AGC and bias-T are set on the new channel, and receiving carries on.
+    /// </summary>
     public void SetAntenna(string antenna)
     {
-        // One receive port in use; nothing to choose.
+        var channel = antenna == "RX2" && Board == "bladerf2" ? BladeRfApi.Rx1 : BladeRfApi.Rx0;
+        if (channel == _channel)
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            var streaming = _run;
+            StopAsync();
+            var biasTee = _biasTee;
+            if (biasTee)
+            {
+                WriteDriverSetting(DriverSettings.BladeRf.BiasTee, "false");
+            }
+
+            _channel = channel;
+            SetSampleRate(_rate);
+            SetCenterFrequency(_frequency);
+            SetAutomaticGain(_agc);
+            if (biasTee)
+            {
+                WriteDriverSetting(DriverSettings.BladeRf.BiasTee, "true");
+            }
+
+            if (streaming)
+            {
+                StartAsync();
+            }
+        }
+
+        _logger.LogInformation("{Device} now receiving on {Antenna}", Info.Label, antenna);
     }
 
     public void SetGain(double decibels)
@@ -138,7 +180,7 @@ internal sealed unsafe class BladeRfRadioDevice : IRadioDevice
         _gain = (int)Math.Round(Math.Clamp(decibels, range.Minimum, range.Maximum));
         if (!_agc)
         {
-            BladeRfApi.Check(BladeRfApi.SetGain(Device, BladeRfApi.Rx0, _gain), "bladerf_set_gain");
+            BladeRfApi.Check(BladeRfApi.SetGain(Device, _channel, _gain), "bladerf_set_gain");
         }
     }
 
@@ -148,11 +190,11 @@ internal sealed unsafe class BladeRfRadioDevice : IRadioDevice
     {
         _agc = enabled;
         BladeRfApi.Check(
-            BladeRfApi.SetGainMode(Device, BladeRfApi.Rx0, enabled ? BladeRfApi.GainDefault : BladeRfApi.GainManual),
+            BladeRfApi.SetGainMode(Device, _channel, enabled ? BladeRfApi.GainDefault : BladeRfApi.GainManual),
             "bladerf_set_gain_mode");
         if (!enabled)
         {
-            BladeRfApi.Check(BladeRfApi.SetGain(Device, BladeRfApi.Rx0, _gain), "bladerf_set_gain");
+            BladeRfApi.Check(BladeRfApi.SetGain(Device, _channel, _gain), "bladerf_set_gain");
         }
     }
 
@@ -185,7 +227,7 @@ internal sealed unsafe class BladeRfRadioDevice : IRadioDevice
             return;
         }
 
-        BladeRfApi.Check(BladeRfApi.SetBiasTee(Device, BladeRfApi.Rx0, (byte)(on ? 1 : 0)), "bladerf_set_bias_tee");
+        BladeRfApi.Check(BladeRfApi.SetBiasTee(Device, _channel, (byte)(on ? 1 : 0)), "bladerf_set_bias_tee");
         _biasTee = on;
     }
 
@@ -204,7 +246,7 @@ internal sealed unsafe class BladeRfRadioDevice : IRadioDevice
             BladeRfApi.Check(
                 BladeRfApi.SyncConfig(Device, BladeRfApi.LayoutRxX1, BladeRfApi.FormatSc16Q11, 16, BlockSamples, 8, 3500),
                 "bladerf_sync_config");
-            BladeRfApi.Check(BladeRfApi.EnableModule(Device, BladeRfApi.Rx0, 1), "bladerf_enable_module");
+            BladeRfApi.Check(BladeRfApi.EnableModule(Device, _channel, 1), "bladerf_enable_module");
             _run = true;
             _reader = new Thread(ReadLoop)
             {
@@ -235,7 +277,7 @@ internal sealed unsafe class BladeRfRadioDevice : IRadioDevice
             _reader = null;
             if (_device != IntPtr.Zero)
             {
-                BladeRfApi.EnableModule(_device, BladeRfApi.Rx0, 0);
+                BladeRfApi.EnableModule(_device, _channel, 0);
             }
         }
 
@@ -268,7 +310,6 @@ internal sealed unsafe class BladeRfRadioDevice : IRadioDevice
     {
         const float scale = 1f / 2048f;
         var raw = new short[2 * BlockSamples];
-        long sampleIndex = 0;
         var timeouts = 0;
         var errors = 0;
 
@@ -302,14 +343,14 @@ internal sealed unsafe class BladeRfRadioDevice : IRadioDevice
 
             timeouts = 0;
             errors = 0;
-            var block = IqBlock.Rent((int)BlockSamples, sampleIndex, _rate, _frequency);
+            var block = IqBlock.Rent((int)BlockSamples, _sampleIndex, _rate, _frequency);
             var span = block.WritableSpan;
             for (var i = 0; i < BlockSamples; i++)
             {
                 span[i] = new Complex32(raw[2 * i] * scale, raw[(2 * i) + 1] * scale);
             }
 
-            sampleIndex += BlockSamples;
+            _sampleIndex += BlockSamples;
             if (!_samples.Writer.TryWrite(block))
             {
                 block.Dispose();

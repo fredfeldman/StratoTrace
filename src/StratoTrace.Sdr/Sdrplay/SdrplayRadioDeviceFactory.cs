@@ -45,7 +45,7 @@ public sealed class SdrplayRadioDeviceFactory(SdrplayOptions options, ILogger<Sd
             try
             {
                 var found = SdrplayApi.ListDevices()
-                    .Select(device => Describe(SdrplayApi.ModelName(device.HwVer), device.Serial))
+                    .Select(device => Describe(SdrplayApi.ModelName(device.HwVer), device.Serial, SdrplayApi.Antennas(device.HwVer)))
                     .ToArray();
                 logger.LogInformation("SDRplay API found {Count} radio(s)", found.Length);
                 return found;
@@ -57,7 +57,7 @@ public sealed class SdrplayRadioDeviceFactory(SdrplayOptions options, ILogger<Sd
             }
         }
 
-        return options.UsesSdrconnect ? [Describe("RSP", string.Empty)] : [];
+        return options.UsesSdrconnect ? [Describe("RSP", string.Empty, [])] : [];
     }
 
     public IRadioDevice Open(RadioDeviceInfo info)
@@ -74,7 +74,7 @@ public sealed class SdrplayRadioDeviceFactory(SdrplayOptions options, ILogger<Sd
         return new SdrplayApiRadioDevice(info, serial, logger);
     }
 
-    private static RadioDeviceInfo Describe(string model, string serial) => new()
+    private static RadioDeviceInfo Describe(string model, string serial, string[] antennas) => new()
     {
         Driver = Driver,
         Label = serial.Length > 0 ? $"SDRplay {model} {serial}" : $"SDRplay {model}",
@@ -83,5 +83,6 @@ public sealed class SdrplayRadioDeviceFactory(SdrplayOptions options, ILogger<Sd
         Arguments = serial.Length > 0
             ? new Dictionary<string, string> { ["driver"] = Driver, ["serial"] = serial }
             : new Dictionary<string, string> { ["driver"] = Driver },
+        Antennas = antennas,
     };
 }

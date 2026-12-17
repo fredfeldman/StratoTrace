@@ -30,6 +30,12 @@ public sealed record RadioDeviceInfo
     public IReadOnlyDictionary<string, string> Arguments { get; init; } =
         new Dictionary<string, string>();
 
+    /// <summary>
+    /// Antenna inputs known without opening the device, so they can be offered as soon as it is
+    /// selected. Empty when only opening it tells; the opened device's capabilities have the final list.
+    /// </summary>
+    public IReadOnlyList<string> Antennas { get; init; } = [];
+
     public override string ToString() => Label;
 }
 

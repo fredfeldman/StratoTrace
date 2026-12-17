@@ -53,6 +53,9 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     private double[]? _knownSampleRates;
     private string? _knownSampleRatesDevice;
 
+    // The antennas each radio offered when it was opened, so they can be chosen before Start.
+    private readonly Dictionary<string, IReadOnlyList<string>> _knownAntennas = [];
+
     /// <summary>
     /// Rates offered before a radio has ever been opened. Most SDRs support most of these; the
     /// radio's own list replaces them when it opens, and an unsupported choice moves to the
@@ -1249,6 +1252,11 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             _applyingSettings = false;
         }
 
+        foreach (var (device, antennas) in settings.KnownAntennas ?? [])
+        {
+            _knownAntennas[device] = antennas;
+        }
+
         if (settings.SampleRates is { Length: > 0 } known && settings.SampleRatesDevice is { } knownDevice)
         {
             _knownSampleRates = known;
@@ -1297,6 +1305,9 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         DecodeNewSondesAutomatically = DecodeNewSondesAutomatically,
         SampleRates = _knownSampleRates,
         SampleRatesDevice = _knownSampleRatesDevice,
+        KnownAntennas = _knownAntennas.Count > 0
+            ? _knownAntennas.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray())
+            : null,
     };
 
     /// <summary>Offers <paramref name="rates"/>, keeping <paramref name="wanted"/> on the list.</summary>
@@ -1314,12 +1325,38 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
+        // Offer its antennas now: from when it was last opened (what it really has), or from the
+        // device list for a radio not opened yet.
+        ShowAntennas(
+            _knownAntennas.GetValueOrDefault(value.DeviceString) is { Count: > 0 } known ? known : value.Antennas,
+            keepWhenEmpty: true);
+
         // A different radio offers different rates: show the ones it had last time if known.
         SetSampleRateOptions(
             value.DeviceString == _knownSampleRatesDevice && _knownSampleRates is { } rates
                 ? rates
                 : DefaultSampleRates,
             SampleRate);
+    }
+
+    /// <summary>
+    /// Fills the Antenna list, keeping the chosen antenna when the list has it. Otherwise the first
+    /// is chosen; with an empty list, the choice is kept for when the radio is open
+    /// (<paramref name="keepWhenEmpty"/>) or cleared.
+    /// </summary>
+    private void ShowAntennas(IReadOnlyList<string> antennas, bool keepWhenEmpty)
+    {
+        // Read it first: clearing the list can clear the combo box's selection, and with it this.
+        var previous = SelectedAntenna;
+        Antennas.Clear();
+        foreach (var antenna in antennas)
+        {
+            Antennas.Add(antenna);
+        }
+
+        SelectedAntenna = previous is not null && Antennas.Contains(previous)
+            ? previous
+            : Antennas.FirstOrDefault() ?? (keepWhenEmpty ? previous : null);
     }
 
     private void RefreshRecordingStatus() =>
@@ -1462,15 +1499,8 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(MinFrequencyMhz));
         OnPropertyChanged(nameof(MaxFrequencyMhz));
 
-        Antennas.Clear();
-        foreach (var antenna in capabilities.Antennas)
-        {
-            Antennas.Add(antenna);
-        }
-
-        SelectedAntenna = SelectedAntenna is { } previous && Antennas.Contains(previous)
-            ? previous
-            : Antennas.FirstOrDefault();
+        _knownAntennas[device.Info.DeviceString] = capabilities.Antennas;
+        ShowAntennas(capabilities.Antennas, keepWhenEmpty: false);
 
         var lowest = Math.Max(250_000, capabilities.MinimumUsableSampleRate);
         double[] rates = capabilities.SampleRates.Count > 0
@@ -1505,8 +1535,15 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     {
         device.SetSampleRate(SampleRate);
 
-        // Tune here or Tune to sonde used before Start: now the radio is known, keep the sonde
-        // off its DC spike, as those buttons do when the radio is running.
+        // Tune here or Tune to sonde used before Start, or a tuning frequency (saved, or from an
+        // older version that had none) on the centre: now the radio is known, keep the signal off
+        // its DC spike, as tuning does while the radio runs. A centre typed away from the tuning
+        // frequency is left where it is.
+        if (_pendingSondeMhz is null && Math.Abs(TuningFrequencyMhz - FrequencyMhz) * 1e6 < DcGuardHz)
+        {
+            _pendingSondeMhz = TuningFrequencyMhz;
+        }
+
         if (_pendingSondeMhz is { } sondeMhz)
         {
             _pendingSondeMhz = null;

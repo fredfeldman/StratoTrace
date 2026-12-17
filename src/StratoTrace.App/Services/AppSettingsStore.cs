@@ -31,6 +31,9 @@ public sealed record AppSettings
 
     public string? SampleRatesDevice { get; init; }
 
+    /// <summary>The antennas each radio (by device string) offered when last opened.</summary>
+    public Dictionary<string, string[]>? KnownAntennas { get; init; }
+
     public double? Gain { get; init; }
 
     public bool? AutomaticGain { get; init; }

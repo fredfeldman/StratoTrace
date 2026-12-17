@@ -6,11 +6,12 @@ namespace StratoTrace.Sdr.BladeRf;
 /// <summary>
 /// Bindings for libbladeRF 2.x (bladeRF.dll), ported from HackRFTools. Nuand's Windows installer
 /// puts the DLL, the USB driver and the FPGA images (which the library loads into a bladeRF
-/// x40/x115 when it is opened) in %ProgramFiles%\bladeRF. Only receive channel RX1 is used.
+/// x40/x115 when it is opened) in %ProgramFiles%\bladeRF. One receive channel is used: RX1, or RX2 on the 2.0 micro.
 /// </summary>
 internal static unsafe class BladeRfApi
 {
-    public const int Rx0 = 0;          // BLADERF_CHANNEL_RX(0)
+    public const int Rx0 = 0;          // BLADERF_CHANNEL_RX(0): RX1
+    public const int Rx1 = 2;          // BLADERF_CHANNEL_RX(1): RX2, on the 2.0 micro only
     public const int LayoutRxX1 = 0;   // BLADERF_RX_X1
     public const int FormatSc16Q11 = 0; // int16 I/Q, ±2048 full scale
     public const int GainDefault = 0;  // The board's automatic gain
