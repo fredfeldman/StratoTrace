@@ -19,6 +19,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         nameof(RadioViewModel.SampleRate),
         nameof(RadioViewModel.Gain),
         nameof(RadioViewModel.AutomaticGain),
+        nameof(RadioViewModel.AutoGain),
         nameof(RadioViewModel.FrequencyCorrectionPpm),
         nameof(RadioViewModel.BiasTee),
         nameof(RadioViewModel.CaptureDirectory),

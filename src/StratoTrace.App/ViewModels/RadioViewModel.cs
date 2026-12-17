@@ -186,6 +186,8 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         {
             LevelStatus = "Start the radio to see its level.";
             IsLevelWarning = false;
+            SignalQuality = SignalQuality.Unknown;
+            SignalQualityText = "Radio stopped";
             foreach (var channel in DecodeChannels)
             {
                 channel.Signal = "-";
@@ -200,8 +202,10 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             Volatile.Write(ref _peakMagnitude, 0f);
             _peakSeen = false;
             var dbfs = SignalMeter.ToDbfs(peak);
+            _lastPeakDbfs = dbfs;
             LevelStatus = SignalMeter.DescribePeak(dbfs);
-            IsLevelWarning = SignalMeter.NeedsGainChange(dbfs);
+            IsLevelWarning = SignalMeter.NeedsGainChange(dbfs) && !AutoGain;
+            SteerGain(dbfs);
         }
 
         if (!_levelSpectrumReady)
@@ -212,12 +216,40 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         var spectrum = (float[])_levelSpectrum.Clone();
         var center = SpectrumCenterHz;
         var rate = SpectrumSampleRate;
+        RateSignal(SignalMeter.SignalToNoiseDb(spectrum, center, rate, TuningFrequencyMhz * 1e6));
         foreach (var channel in DecodeChannels)
         {
             channel.Signal = SignalMeter.SignalToNoiseDb(spectrum, center, rate, channel.FrequencyMhz * 1e6) is { } snr
                 ? $"SNR {snr:F0} dB"
                 : "outside window";
         }
+    }
+
+    /// <summary>Auto: moves the gain towards the best level, while a live radio's slider gain applies.</summary>
+    private void SteerGain(double peakDbfs)
+    {
+        if (!AutoGain || !IsManualGain || IsReplaying || _device is null)
+        {
+            return;
+        }
+
+        var next = _autoGainControl.Next(peakDbfs, Gain, 0, MaxGain);
+        if (next != Gain)
+        {
+            Gain = next;
+            _logger.LogDebug("Auto gain: IQ peak {Peak:F0} dBFS, gain now {Gain:F0} dB", peakDbfs, next);
+        }
+    }
+
+    private void RateSignal(double? snrDb)
+    {
+        SignalQuality = SignalQualityRating.Rate(_lastPeakDbfs, snrDb);
+        SignalQualityText = SignalQuality switch
+        {
+            SignalQuality.Overload => AutoGain ? "Overload: Auto is lowering the gain" : "Overload: lower the gain",
+            SignalQuality.Unknown => "Tune is outside the window",
+            _ => $"{SignalQuality} (SNR {snrDb:F0} dB at {TuningFrequencyMhz:F3} MHz)",
+        };
     }
 
     /// <summary>Raised on the UI thread when a new spectrum frame is ready to draw.</summary>
@@ -300,13 +332,36 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     private double _gain = 30;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsManualGain))]
+    [NotifyPropertyChangedFor(nameof(IsManualGain), nameof(IsGainSliderEnabled))]
     private bool _automaticGain = true;
 
     /// <summary>False for radios without AGC (HackRF); the gain slider then always applies.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsManualGain))]
+    [NotifyPropertyChangedFor(nameof(IsManualGain), nameof(IsGainSliderEnabled))]
     private bool _canUseAutomaticGain = true;
+
+    /// <summary>
+    /// StratoTrace sets the gain itself while the radio runs, from the IQ peak: as much as the
+    /// converter takes without clipping. Unlike AGC, the radio's own control, it works on every radio.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsGainSliderEnabled))]
+    private bool _autoGain;
+
+    /// <summary>The gain slider can be moved: the slider gain applies and Auto isn't setting it.</summary>
+    public bool IsGainSliderEnabled => IsManualGain && !AutoGain;
+
+    private readonly AutoGain _autoGainControl = new();
+
+    /// <summary>How usable the signal at the tuning frequency is, for the coloured indicator.</summary>
+    [ObservableProperty]
+    private SignalQuality _signalQuality;
+
+    [ObservableProperty]
+    private string _signalQualityText = "Radio stopped";
+
+    // The IQ peak from the last refresh, for rating the signal once the spectrum is in.
+    private double _lastPeakDbfs = -180;
 
     [ObservableProperty]
     private double _maxGain = 60;
@@ -1293,6 +1348,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
         Gain = settings.Gain ?? Gain;
         AutomaticGain = settings.AutomaticGain ?? AutomaticGain;
+        AutoGain = settings.AutoGain ?? AutoGain;
         FrequencyCorrectionPpm = settings.FrequencyCorrectionPpm ?? FrequencyCorrectionPpm;
         BiasTee = settings.BiasTee ?? BiasTee;
         UseSdrconnect = settings.UseSdrconnect ?? UseSdrconnect;
@@ -1315,6 +1371,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         SampleRate = _liveSampleRate ?? SampleRate,
         Gain = Gain,
         AutomaticGain = AutomaticGain,
+        AutoGain = AutoGain,
         FrequencyCorrectionPpm = FrequencyCorrectionPpm,
         BiasTee = BiasTee,
         UseSdrconnect = UseSdrconnect,
@@ -1457,7 +1514,27 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    partial void OnAutomaticGainChanged(bool value) => Apply(device =>
+    partial void OnAutoGainChanged(bool value)
+    {
+        _autoGainControl.Reset();
+        if (value)
+        {
+            // The radio's AGC would fight it.
+            AutomaticGain = false;
+        }
+    }
+
+    partial void OnAutomaticGainChanged(bool value)
+    {
+        if (value && CanUseAutomaticGain)
+        {
+            AutoGain = false;
+        }
+
+        ApplyAutomaticGain(value);
+    }
+
+    private void ApplyAutomaticGain(bool value) => Apply(device =>
     {
         if (device.Capabilities.SupportsAutomaticGain)
         {
@@ -1591,6 +1668,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
 
     private void ApplySettings(IRadioDevice device)
     {
+        _autoGainControl.Reset();
         device.SetSampleRate(SampleRate);
 
         // Tune here or Tune to sonde used before Start, or a tuning frequency (saved, or from an

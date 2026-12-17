@@ -38,6 +38,9 @@ public sealed record AppSettings
 
     public bool? AutomaticGain { get; init; }
 
+    /// <summary>StratoTrace's own gain control (Auto), as opposed to the radio's AGC.</summary>
+    public bool? AutoGain { get; init; }
+
     public double? FrequencyCorrectionPpm { get; init; }
 
     public bool? BiasTee { get; init; }

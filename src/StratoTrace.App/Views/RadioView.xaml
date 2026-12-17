@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:sp="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
              xmlns:vm="clr-namespace:StratoTrace.App.ViewModels"
+             xmlns:dsp="clr-namespace:StratoTrace.Dsp;assembly=StratoTrace.Dsp"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance Type=vm:RadioViewModel}">
     <UserControl.Resources>
@@ -113,13 +114,42 @@
 
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
             <CheckBox Content="A_GC" VerticalAlignment="Center" IsChecked="{Binding AutomaticGain}"
-                      IsEnabled="{Binding CanUseAutomaticGain}" />
+                      IsEnabled="{Binding CanUseAutomaticGain}"
+                      ToolTip="The radio's own automatic gain control. Ticking it turns Auto off." />
+            <CheckBox Content="Auto" VerticalAlignment="Center" Margin="12,0,0,0" IsChecked="{Binding AutoGain}"
+                      ToolTip="Once the radio is running, StratoTrace adjusts the gain for the best signal level: as high as it goes without the radio's converter clipping, checked twice a second. Works on every radio; ticking it turns AGC off." />
             <Label Content="Ga_in (dB)" Margin="12,0,0,0" Target="{Binding ElementName=GainSlider}" />
             <Slider x:Name="GainSlider" Width="220" Minimum="0" Maximum="{Binding MaxGain}" VerticalAlignment="Center"
                     Value="{Binding Gain}"
-                    IsEnabled="{Binding IsManualGain}" />
+                    IsEnabled="{Binding IsGainSliderEnabled}" />
             <TextBlock Width="40" VerticalAlignment="Center" Margin="6,0,0,0"
                        Text="{Binding Gain, StringFormat=F0}" />
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,0,0"
+                        ToolTip="Signal at the tuning frequency: Good (SNR 15 dB or more) decodes reliably, Fair (8 dB or more) may drop frames, Weak is barely above the noise. Overload means the radio is clipping: lower the gain, or tick Auto.">
+                <Ellipse Width="12" Height="12" Stroke="Gray" StrokeThickness="0.5">
+                    <Ellipse.Style>
+                        <Style TargetType="Ellipse">
+                            <Setter Property="Fill" Value="LightGray" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SignalQuality}" Value="{x:Static dsp:SignalQuality.Good}">
+                                    <Setter Property="Fill" Value="LimeGreen" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding SignalQuality}" Value="{x:Static dsp:SignalQuality.Fair}">
+                                    <Setter Property="Fill" Value="Gold" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding SignalQuality}" Value="{x:Static dsp:SignalQuality.Weak}">
+                                    <Setter Property="Fill" Value="DarkOrange" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding SignalQuality}" Value="{x:Static dsp:SignalQuality.Overload}">
+                                    <Setter Property="Fill" Value="Red" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Ellipse.Style>
+                </Ellipse>
+                <TextBlock Margin="5,0,0,0" VerticalAlignment="Center" Text="{Binding SignalQualityText}"
+                           AutomationProperties.Name="Signal quality" />
+            </StackPanel>
             <CheckBox Content="_Bias-T" VerticalAlignment="Center" Margin="12,0,0,0" IsChecked="{Binding BiasTee}"
                       IsEnabled="{Binding CanUseBiasTee}" ToolTip="{Binding BiasTeeToolTip}"
                       ToolTipService.ShowOnDisabled="True" />
