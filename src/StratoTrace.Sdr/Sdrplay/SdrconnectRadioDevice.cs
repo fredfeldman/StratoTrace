@@ -154,11 +154,16 @@ internal sealed class SdrconnectRadioDevice : IRadioDevice
             var close = device.LastIndexOf(')');
             Serial = open >= 0 && close > open ? device[(open + 1)..close] : string.Empty;
             HwVer = SdrplayApi.ModelOf(open > 0 ? device[..open].Trim() : device);
+            // Selecting the radio starts the engine's stream, and its audio with it: mute it first,
+            // and again once the radio is open, so not even a moment of it plays.
+            MuteEngineAudio();
             Send(Serial.Length > 0 ? "selected_device_serial" : "selected_device", string.Empty, Serial.Length > 0 ? Serial : "0");
             if (WaitFor("can_control", v => v == "true", 10_000) is null)
             {
                 throw new SoapyException($"SDRconnect could not open the {SdrplayApi.ModelName(HwVer)}. Is another program using it?");
             }
+
+            MuteEngineAudio();
 
             // It starts streaming on selection: hold it until Start.
             Send("device_stream_enable", string.Empty, "false");
@@ -285,8 +290,10 @@ internal sealed class SdrconnectRadioDevice : IRadioDevice
                 }
 
                 Volatile.Write(ref _lastSampleTicks, Stopwatch.GetTimestamp());
+                MuteEngineAudio();
                 Send("device_stream_enable", string.Empty, "true");
                 WaitFor("started", v => v == "true", 3000);
+                SilenceEngineAudio();
                 Set("device_sample_rate", _rate.ToString("0", CultureInfo.InvariantCulture));
                 Set("device_center_frequency", _frequency.ToString("0", CultureInfo.InvariantCulture));
                 SendLna();
@@ -381,6 +388,34 @@ internal sealed class SdrconnectRadioDevice : IRadioDevice
     }
 
     private void Set(string property, string value) => Send("set_property", property, value);
+
+    private void MuteEngineAudio()
+    {
+        Set("audio_mute", "true");
+        Set("audio_volume_percent", "0");
+    }
+
+    /// <summary>
+    /// SDRconnect's engine demodulates its VFO and plays the result on the default sound device,
+    /// which nobody asked for here: StratoTrace only wants the IQ, and plays a sonde itself when
+    /// Listen is ticked. Mute it, and turn its volume to zero in case the mute isn't honoured.
+    /// </summary>
+    private void SilenceEngineAudio()
+    {
+        MuteEngineAudio();
+        // The engine applies them a moment later, and answers with the old values until then.
+        var mute = WaitFor("audio_mute", v => v == "true", 3000, ask: true);
+        var volume = WaitFor("audio_volume_percent", v => v == "0", 1000, ask: true);
+        if (mute == "true" || volume == "0")
+        {
+            _logger.LogInformation("SDRconnect's own audio is off (mute {Mute}, volume {Volume})", mute ?? "?", volume ?? "?");
+        }
+        else
+        {
+            _logger.LogWarning(
+                "SDRconnect may still play audio: it reports mute {Mute}, volume {Volume}", mute ?? "no answer", volume ?? "no answer");
+        }
+    }
 
     /// <summary>Waits until a property has a value <paramref name="accept"/> takes; null on time-out.</summary>
     private string? WaitFor(string property, Func<string, bool> accept, int milliseconds, bool ask = false)
