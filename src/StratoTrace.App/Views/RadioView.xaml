@@ -54,7 +54,8 @@
             <Label Content="Centre _frequency (MHz)" Target="{Binding ElementName=RadioFrequencyBox}"
                    ToolTip="Where the radio itself is tuned: the middle of the spectrum, where its DC spike is." />
             <TextBox x:Name="RadioFrequencyBox" Width="100" Text="{Binding FrequencyMhz, UpdateSourceTrigger=LostFocus, StringFormat=F4}"
-                     IsEnabled="{Binding CanRetune}" ToolTipService.ShowOnDisabled="True">
+                     IsEnabled="{Binding CanRetune}" ToolTipService.ShowOnDisabled="True"
+                     PreviewMouseWheel="OnCentreBoxWheel" PreviewKeyDown="OnCentreBoxKeyDown">
                 <TextBox.Style>
                     <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
                         <Style.Triggers>
@@ -65,16 +66,29 @@
                     </Style>
                 </TextBox.Style>
             </TextBox>
+            <StackPanel Orientation="Vertical" VerticalAlignment="Center" Margin="1,0,0,0" IsEnabled="{Binding CanRetune}">
+                <RepeatButton Content="&#x25B2;" Width="18" Height="11" Padding="0" FontSize="7" Delay="400" Interval="80"
+                              Click="OnCentreUp" ToolTip="Move the centre up one step (Shift: ten steps, Ctrl: a hundred)" Focusable="False" />
+                <RepeatButton Content="&#x25BC;" Width="18" Height="11" Padding="0" FontSize="7" Delay="400" Interval="80"
+                              Click="OnCentreDown" ToolTip="Move the centre down one step (Shift: ten steps, Ctrl: a hundred)" Focusable="False" />
+            </StackPanel>
 
             <Label Content="T_une (MHz)" Margin="12,0,0,0" Target="{Binding ElementName=TuningFrequencyBox}"
                    ToolTip="The signal of interest, marked in orange on the spectrum. Listen plays it and the Decode tab decodes it. The centre moves to keep it in the window and off the DC spike." />
             <TextBox x:Name="TuningFrequencyBox" Width="100"
                      Text="{Binding TuningFrequencyMhz, UpdateSourceTrigger=LostFocus, StringFormat=F4}"
-                     ToolTip="Click the spectrum or waterfall to tune; the mouse wheel over them steps up and down." />
+                     PreviewMouseWheel="OnTuneBoxWheel" PreviewKeyDown="OnTuneBoxKeyDown"
+                     ToolTip="Click the spectrum or waterfall to tune, or use the arrows, the mouse wheel or the Up and Down keys here. Shift steps ten at a time, Ctrl a hundred." />
+            <StackPanel Orientation="Vertical" VerticalAlignment="Center" Margin="1,0,0,0">
+                <RepeatButton Content="&#x25B2;" Width="18" Height="11" Padding="0" FontSize="7" Delay="400" Interval="80"
+                              Click="OnTuneUp" ToolTip="Tune up one step (Shift: ten steps, Ctrl: a hundred)" Focusable="False" />
+                <RepeatButton Content="&#x25BC;" Width="18" Height="11" Padding="0" FontSize="7" Delay="400" Interval="80"
+                              Click="OnTuneDown" ToolTip="Tune down one step (Shift: ten steps, Ctrl: a hundred)" Focusable="False" />
+            </StackPanel>
             <Label Content="Step (k_Hz)" Margin="8,0,0,0" Target="{Binding ElementName=TuningStepBox}" />
             <ComboBox x:Name="TuningStepBox" Width="80" ItemsSource="{Binding TuningSteps}" SelectedItem="{Binding TuningStepKhz}"
                       ItemStringFormat="{}{0:0}"
-                      ToolTip="How far one mouse-wheel notch tunes, and what a click on the spectrum snaps to." />
+                      ToolTip="How far one arrow click, key press or mouse-wheel notch moves the centre or tuning frequency, and what a click on the spectrum snaps to." />
 
             <Label Content="Sampl_e rate" Margin="12,0,0,0" Target="{Binding ElementName=SampleRateBox}" />
             <ComboBox x:Name="SampleRateBox" Width="120"

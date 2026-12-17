@@ -109,9 +109,9 @@ StratoTrace remembers your radio, frequency, sample rate, antenna, gain, map opt
 
 ### Tuning
 
-- **Centre frequency (MHz):** the centre of the window the radio receives, where its DC spike is. Type a value and press Tab or click elsewhere to apply it. You can retune while receiving, except while recording, sweeping the band or replaying a recording; the box is greyed out then, and its tooltip says why. A frequency outside the radio's range is changed to the nearest one it can tune, and the status line says so. If a value can't be read, the box gets a red border and its tooltip says why.
+- **Centre frequency (MHz):** the centre of the window the radio receives, where its DC spike is. Type a value and press Tab or click elsewhere to apply it. You can retune while receiving, except while recording, sweeping the band or replaying a recording; the box is greyed out then, and its tooltip says why. If the tuning frequency would end up outside the new window, or on the spike, it moves with the centre to just above it. A frequency outside the radio's range is changed to the nearest one it can tune, and the status line says so. If a value can't be read, the box gets a red border and its tooltip says why.
 - **Tune (MHz):** the signal you're interested in, marked with an orange line on the spectrum and waterfall. **Listen** plays it, and it's the Decode tab's **Frequency**, so **Add decoder** decodes it. While it's inside the window and at least 30 kHz from the centre, the radio is left alone. Tune onto the DC spike or outside the window and the centre moves so the signal sits a little above it (a fifth of the sample rate, at most 250 kHz), clear of the spike. Decoders keep running across the move. While recording, sweeping or replaying, the centre can't move, and the status line says so.
-- **Step (kHz):** how far one mouse-wheel notch tunes, and what a click on the spectrum snaps to: 1, 5, 10 (the default), 25 or 100 kHz.
+- **Step (kHz):** how far one arrow click, key press or mouse-wheel notch moves the centre or tuning frequency, and what a click on the spectrum snaps to: 1, 5, 10 (the default), 25 or 100 kHz.
 - **Listen, volume and Mute:** the same controls as on the Decode tab; see [Listen](#listen).
 - **Sample rate:** how wide the window is. At 2 MS/s you see 2 MHz, for example 403.0–405.0 MHz around 404.0. A wider window covers more sondes at once but uses more CPU. Once a radio has been started, only rates it supports are offered, and StratoTrace remembers them, so you can choose one before pressing **Start** next time. Before a radio has ever been started, typical rates are offered; if the radio doesn't support the one you pick, it uses the nearest one it has and the status line says so. The HackRF needs at least 2 MS/s, so lower rates aren't offered for it.
 - **Antenna:** the radio's antenna input. It's listed as soon as you choose the radio: for bladeRF, SDRplay (through its API), RTL-SDR, HackRF and Airspy radios straight away, and for other radios once they've been started once, after which StratoTrace remembers it. On a bladeRF 2.0 micro, choose **RX1** or **RX2**; the bias-T powers whichever is selected.
@@ -124,7 +124,15 @@ StratoTrace remembers your radio, frequency, sample rate, antenna, gain, map opt
 
 The upper plot is the **spectrum**: signal strength (dBFS) across the window. The lower plot is the **waterfall**: the same spectrum over time, newest at the top, with brighter colours for stronger signals. The axis along the bottom is in MHz.
 
-**Tuning with the mouse.** Click the spectrum or the waterfall to tune there, snapped to the step. Turn the mouse wheel over either plot to step the tuning frequency up or down. The plots stay fixed on the radio's window; they don't pan or zoom.
+**Tuning without typing.** You don't need to type frequencies:
+
+- **Click** the spectrum or waterfall to tune there, snapped to the step.
+- **Turn the mouse wheel** over either plot to step the tuning frequency up or down.
+- **Right-click** either plot to move the radio's centre there.
+- **The ▲ and ▼ buttons** beside **Centre frequency** and **Tune** step them up or down; hold one to keep going.
+- **The mouse wheel, or the Up and Down keys,** over either box do the same.
+
+Everything steps by **Step**. Hold Shift to go ten steps at a time, or Ctrl for a hundred. The plots stay fixed on the radio's window; they don't pan or zoom.
 
 **Reading a frequency.** Move the mouse over either plot. A dashed line follows the mouse on both plots, and a label shows the frequency under it. On the spectrum the label also shows the signal level.
 

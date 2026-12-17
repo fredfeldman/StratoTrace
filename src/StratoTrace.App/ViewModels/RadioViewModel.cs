@@ -363,6 +363,26 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         TuneTo((Math.Round(TuningFrequencyMhz * 1e6 / step) + steps) * step);
     }
 
+    /// <summary>Moves the radio's centre by whole steps: the arrows, wheel and keys on the Centre box.</summary>
+    public void StepCentre(int steps)
+    {
+        var step = TuningStepKhz * 1e3;
+        CentreAt((Math.Round(FrequencyMhz * 1e6 / step) + steps) * step);
+    }
+
+    /// <summary>Moves the radio's centre to <paramref name="hertz"/>, snapped to the step: a right-click on the spectrum.</summary>
+    public void CentreAt(double hertz)
+    {
+        if (RetuneBlockedReason is { } blocked)
+        {
+            Status = blocked;
+            return;
+        }
+
+        var step = TuningStepKhz * 1e3;
+        FrequencyMhz = Math.Round(hertz / step) * step / 1e6;
+    }
+
     private void OnTuningChanged(double mhz)
     {
         _followingTuning = true;
@@ -375,7 +395,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
             _followingTuning = false;
         }
 
-        if (!_applyingSettings)
+        if (!_applyingSettings && !_followingCentre)
         {
             KeepTuningInView(mhz);
         }
@@ -1238,13 +1258,13 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
     {
         _preferredDeviceString = settings.DeviceString;
         SelectedAntenna = settings.Antenna ?? SelectedAntenna;
-        FrequencyMhz = settings.FrequencyMhz ?? FrequencyMhz;
         TuningStepKhz = settings.TuningStepKhz is { } step && TuningSteps.Contains(step) ? step : TuningStepKhz;
 
-        // Keep the saved centre: the tuning frequency is only shared here, not acted on.
+        // Keep the saved centre and tuning frequency as saved: neither moves the other here.
         _applyingSettings = true;
         try
         {
+            FrequencyMhz = settings.FrequencyMhz ?? FrequencyMhz;
             _tuning.SetTuning(settings.TuningFrequencyMhz ?? settings.DecodeFrequencyMhz ?? FrequencyMhz);
         }
         finally
@@ -1374,6 +1394,7 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         var device = _device;
         if (device is null || IsPlayingRecording)
         {
+            KeepTuningWithCentre(value);
             return;
         }
 
@@ -1389,7 +1410,44 @@ public sealed partial class RadioViewModel : ObservableObject, IAsyncDisposable
         }
 
         Apply(d => d.SetCenterFrequency(value * 1e6));
+        KeepTuningWithCentre(value);
     }
+
+    /// <summary>
+    /// The centre was moved by hand (typed, or a recording's): if the tuning frequency is no longer
+    /// in the window, or is now on the DC spike, it moves to just above the new centre. Otherwise
+    /// the next tuning step would move the radio back to where the old tuning frequency was.
+    /// </summary>
+    private void KeepTuningWithCentre(double centerMhz)
+    {
+        if (_tuningToSonde || _applyingSettings)
+        {
+            return;
+        }
+
+        var rate = _device?.SampleRate ?? SampleRate;
+        var offsetHz = (TuningFrequencyMhz - centerMhz) * 1e6;
+        if (Math.Abs(offsetHz) >= DcGuardHz && Math.Abs(offsetHz) <= rate * UsableWindowFraction)
+        {
+            return;
+        }
+
+        var step = TuningStepKhz * 1e3;
+        var tuneHz = (centerMhz * 1e6) + Math.Min(rate * DcAvoidanceFraction, MaxDcAvoidanceHz);
+
+        // Placed clear of the spike in the new window already: the centre must not move for it.
+        _followingCentre = true;
+        try
+        {
+            _tuning.SetTuning(Math.Round(tuneHz / step) * step / 1e6);
+        }
+        finally
+        {
+            _followingCentre = false;
+        }
+    }
+
+    private bool _followingCentre;
 
     partial void OnGainChanged(double value)
     {

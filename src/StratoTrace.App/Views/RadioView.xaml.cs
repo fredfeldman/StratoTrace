@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using StratoTrace.App.ViewModels;
 using ScottPlot;
@@ -32,12 +33,14 @@ public partial class RadioView : UserControl
         SpectrumPlot.MouseLeave += (_, _) => HideCursor();
         WaterfallPlot.MouseLeave += (_, _) => HideCursor();
 
-        // The plots are a fixed view of the radio's window: a click tunes and the wheel steps,
-        // instead of ScottPlot's own pan and zoom.
+        // The plots are a fixed view of the radio's window: a click tunes, a right-click centres
+        // and the wheel steps, instead of ScottPlot's own pan and zoom.
         SpectrumPlot.UserInputProcessor.Disable();
         WaterfallPlot.UserInputProcessor.Disable();
         SpectrumPlot.PreviewMouseLeftButtonDown += (_, e) => TuneAtMouse(SpectrumPlot, e);
         WaterfallPlot.PreviewMouseLeftButtonDown += (_, e) => TuneAtMouse(WaterfallPlot, e);
+        SpectrumPlot.PreviewMouseRightButtonDown += (_, e) => CentreAtMouse(SpectrumPlot, e);
+        WaterfallPlot.PreviewMouseRightButtonDown += (_, e) => CentreAtMouse(WaterfallPlot, e);
         SpectrumPlot.PreviewMouseWheel += OnPlotMouseWheel;
         WaterfallPlot.PreviewMouseWheel += OnPlotMouseWheel;
         DataContextChanged += OnDataContextChanged;
@@ -183,9 +186,121 @@ public partial class RadioView : UserControl
             return;
         }
 
-        _viewModel.StepTuning(e.Delta > 0 ? 1 : -1);
+        if (Notches(e) is not 0 and var notches)
+        {
+            _viewModel.StepTuning(notches * StepMultiplier());
+        }
+
         e.Handled = true;
     }
+
+    /// <summary>A right-click on the spectrum or waterfall moves the radio's centre there.</summary>
+    private void CentreAtMouse(ScottPlot.WPF.WpfPlot plot, MouseButtonEventArgs e)
+    {
+        if (_viewModel is not null && FrequencyAt(plot, e) is { } hertz)
+        {
+            _viewModel.CentreAt(hertz);
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>Shift steps ten at a time and Ctrl a hundred, for the arrows, keys and wheel.</summary>
+    private static int StepMultiplier() =>
+        Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ? 100
+        : Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 10
+        : 1;
+
+    /// <summary>
+    /// Applies whatever was typed in <paramref name="box"/> but not entered yet, so a step starts
+    /// from what the box shows.
+    /// </summary>
+    private static void CommitTyped(TextBox box) =>
+        BindingOperations.GetBindingExpression(box, TextBox.TextProperty)?.UpdateSource();
+
+    private void StepCentre(int direction)
+    {
+        CommitTyped(RadioFrequencyBox);
+        _viewModel?.StepCentre(direction * StepMultiplier());
+    }
+
+    private void StepTune(int direction)
+    {
+        CommitTyped(TuningFrequencyBox);
+        _viewModel?.StepTuning(direction * StepMultiplier());
+    }
+
+    private void OnCentreUp(object sender, RoutedEventArgs e) => StepCentre(1);
+
+    private void OnCentreDown(object sender, RoutedEventArgs e) => StepCentre(-1);
+
+    private void OnTuneUp(object sender, RoutedEventArgs e) => StepTune(1);
+
+    private void OnTuneDown(object sender, RoutedEventArgs e) => StepTune(-1);
+
+    private void OnCentreBoxWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Notches(e) is not 0 and var notches)
+        {
+            StepCentre(notches);
+        }
+
+        e.Handled = true;
+    }
+
+    private void OnTuneBoxWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Notches(e) is not 0 and var notches)
+        {
+            StepTune(notches);
+        }
+
+        e.Handled = true;
+    }
+
+    private void OnCentreBoxKeyDown(object sender, KeyEventArgs e)
+    {
+        if (ArrowDirection(e) is { } direction)
+        {
+            StepCentre(direction);
+            e.Handled = true;
+        }
+    }
+
+    private void OnTuneBoxKeyDown(object sender, KeyEventArgs e)
+    {
+        if (ArrowDirection(e) is { } direction)
+        {
+            StepTune(direction);
+            e.Handled = true;
+        }
+    }
+
+    private int _wheelDelta;
+
+    /// <summary>
+    /// Whole wheel notches turned, signed: a fast turn can deliver several in one event (120
+    /// each), and a smooth-scrolling wheel fractions of one, which add up until a notch is reached.
+    /// </summary>
+    private int Notches(MouseWheelEventArgs e)
+    {
+        if (Math.Sign(e.Delta) != Math.Sign(_wheelDelta))
+        {
+            _wheelDelta = 0;
+        }
+
+        _wheelDelta += e.Delta;
+        var notches = _wheelDelta / Mouse.MouseWheelDeltaForOneLine;
+        _wheelDelta -= notches * Mouse.MouseWheelDeltaForOneLine;
+        return notches;
+    }
+
+    /// <summary>+1 for Up, -1 for Down, else null.</summary>
+    private static int? ArrowDirection(KeyEventArgs e) => e.Key switch
+    {
+        Key.Up => 1,
+        Key.Down => -1,
+        _ => null,
+    };
 
     private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
